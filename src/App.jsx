@@ -311,6 +311,19 @@ export default function App() {
     setSelectedCapture((data.media || [])[0] || null)
   }
 
+  const deleteWalk = async walkId => {
+    if (!window.confirm('Remove this walk and all of its photos, videos, and comments?')) return
+    const response = await fetch(`/api/walks/${walkId}`, { method: 'DELETE' })
+    if (!response.ok) {
+      setError((await response.json()).error || 'Could not remove walk.')
+      return
+    }
+    setSessions(current => current.filter(item => item.id !== walkId))
+    setSessionId(current => current === walkId ? '' : current)
+    setCaptures([])
+    setSelectedCapture(null)
+  }
+
   const createSession = async () => {
     if (!project) {
       setError('Select or add a project first.')
@@ -459,14 +472,23 @@ export default function App() {
             <button onClick={createSession} disabled={!project}>+ New walk</button>
           </div>
           {sessions.map(item => (
-            <button
-              key={item.id}
-              className={`session-item ${sessionId === item.id ? 'active' : ''}`}
-              onClick={() => openWalk(item.id)}
-            >
-              <strong>{item.title}</strong>
-              <span>{formatRecordedDate(item.createdAt)} · {item.mediaCount || 0} captures</span>
-            </button>
+            <div key={item.id} className={`session-row ${sessionId === item.id ? 'active' : ''}`}>
+              <button
+                className="session-item"
+                onClick={() => openWalk(item.id)}
+              >
+                <strong>{item.title}</strong>
+                <span>{formatRecordedDate(item.createdAt)} · {item.mediaCount || 0} captures</span>
+              </button>
+              <button
+                type="button"
+                className="remove-walk"
+                title="Remove walk"
+                onClick={() => deleteWalk(item.id)}
+              >
+                Remove
+              </button>
+            </div>
           ))}
           {sessions.length === 0 && <p className="empty">No walks yet. Start a new walk for this project.</p>}
         </aside>

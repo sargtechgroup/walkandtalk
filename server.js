@@ -188,6 +188,27 @@ app.post('/api/walks/:walkId/media/:mediaId/comments', (req, res) => {
   res.status(201).json(comment)
 })
 
+app.delete('/api/walks/:walkId', (req, res) => {
+  const data = readData()
+  const session = data.sessions.find(item => item.id === req.params.walkId)
+  if (!session) return res.status(404).json({ error: 'Walk not found.' })
+
+  const removedMedia = data.media.filter(item => item.sessionId === session.id)
+  removedMedia.forEach(item => {
+    if (item.url?.startsWith('/uploads/')) {
+      const filePath = path.join(uploadDir, path.basename(item.url))
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
+    }
+  })
+
+  const removedMediaIds = new Set(removedMedia.map(item => item.id))
+  data.comments = data.comments.filter(comment => !removedMediaIds.has(comment.mediaId))
+  data.media = data.media.filter(item => item.sessionId !== session.id)
+  data.sessions = data.sessions.filter(item => item.id !== session.id)
+  writeData(data)
+  res.json({ success: true, removedWalkId: session.id })
+})
+
 const distDir = path.join(__dirname, 'dist')
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir))
