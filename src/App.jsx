@@ -3,6 +3,54 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
+function openOfflineDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('walk-and-talk-offline', 1)
+    request.onupgradeneeded = () => {
+      const database = request.result
+      if (!database.objectStoreNames.contains('captures')) {
+        database.createObjectStore('captures', { keyPath: 'id' })
+      }
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+async function saveOfflineCapture(capture) {
+  const database = await openOfflineDatabase()
+  await new Promise((resolve, reject) => {
+    const transaction = database.transaction('captures', 'readwrite')
+    transaction.objectStore('captures').put(capture)
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(transaction.error)
+  })
+  database.close()
+}
+
+async function getOfflineCaptures() {
+  const database = await openOfflineDatabase()
+  const captures = await new Promise((resolve, reject) => {
+    const transaction = database.transaction('captures', 'readonly')
+    const request = transaction.objectStore('captures').getAll()
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  database.close()
+  return captures
+}
+
+async function deleteOfflineCapture(id) {
+  const database = await openOfflineDatabase()
+  await new Promise((resolve, reject) => {
+    const transaction = database.transaction('captures', 'readwrite')
+    transaction.objectStore('captures').delete(id)
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(transaction.error)
+  })
+  database.close()
+}
+
 function formatRecordedDate(dateValue) {
   const date = dateValue ? new Date(dateValue) : new Date()
   const month = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(date)
@@ -165,6 +213,21 @@ export default function App() {
   })
   const [proposalText, setProposalText] = useState(() => localStorage.getItem('walk-proposal') || '')
   const [checklistText, setChecklistText] = useState('')
+  const [featureTasks, setFeatureTasks] = useState([])
+  const [featureTemplates, setFeatureTemplates] = useState([])
+  const [clientAccess, setClientAccess] = useState([])
+  const [agreements, setAgreements] = useState([])
+  const [measurements, setMeasurements] = useState([])
+  const [translations, setTranslations] = useState([])
+  const [featureDraft, setFeatureDraft] = useState({ task: '', template: '', client: '', agreement: '', measurement: '', translation: '' })
+  const [offlineQueue, setOfflineQueue] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('walk-offline-queue') || '[]')
+    } catch {
+      return []
+    }
+  })
+  const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [isInstalledApp, setIsInstalledApp] = useState(() =>
     window.matchMedia('(display-mode: standalone)').matches ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
@@ -498,6 +561,25 @@ export default function App() {
     } else {
       setLocationStatus('Location permission denied or unavailable')
     }
+    if (!navigator.onLine) {
+      const offlineCapture = {
+        id: `offline-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        sessionId,
+        blob,
+        type,
+        name: type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`,
+        location,
+        capturedAt: new Date().toISOString(),
+      }
+      await saveOfflineCapture(offlineCapture)
+      setOfflineQueue(current => {
+        const next = [...current, offlineCapture]
+        localStorage.setItem('walk-offline-queue', JSON.stringify(next.map(item => ({ ...item, blob: null }))))
+        return next
+      })
+      setError('Captured offline. It will sync automatically when connection returns.')
+      return
+    }
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     const response = await fetch(`/api/walks/${sessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
       method: 'POST',
@@ -628,6 +710,78 @@ export default function App() {
       setMaintenancePlans(current => current.map(plan => plan.id === planId ? updated : plan))
     }
   }
+
+  const saveFeatureData = async patch => {
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const response = await fetch(`/api/feature-data${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+      method: 'PATCH',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+    if (!response.ok) throw new Error('Could not save field tool data')
+    return response.json()
+  }
+
+  const syncOfflineCaptures = async () => {
+    if (!navigator.onLine || !authToken) return
+    const queued = await getOfflineCaptures()
+    if (queued.length === 0) return
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    for (const item of queued) {
+      const form = new FormData()
+      form.append('file', item.blob, `${item.type}-${Date.now()}.${item.type === 'video' ? 'webm' : 'jpg'}`)
+      form.append('type', item.type)
+      form.append('name', item.name)
+      if (item.location) {
+        form.append('latitude', String(item.location.latitude))
+        form.append('longitude', String(item.location.longitude))
+        form.append('locationAccuracy', String(item.location.accuracy))
+      }
+      const response = await fetch(`/api/walks/${item.sessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: form,
+      })
+      if (response.ok) {
+        await deleteOfflineCapture(item.id)
+      }
+    }
+    const remaining = await getOfflineCaptures()
+    setOfflineQueue(remaining)
+    localStorage.setItem('walk-offline-queue', JSON.stringify(remaining.map(item => ({ ...item, blob: null }))))
+    if (remaining.length === 0) setError('Offline captures synced successfully.')
+  }
+
+  useEffect(() => {
+    if (!authToken) return
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    fetch(`/api/feature-data${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { headers: authHeaders })
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('Could not load field tools')))
+      .then(data => {
+        setFeatureTasks(data.tasks || [])
+        setFeatureTemplates(data.templates || [])
+        setClientAccess(data.clientAccess || [])
+        setAgreements(data.agreements || [])
+        setMeasurements(data.measurements || [])
+        setTranslations(data.translations || [])
+      })
+      .catch(err => setError(err.message))
+  }, [authToken, authUser?.companyId, authCompany?.id, companyInviteId])
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isOnline) syncOfflineCaptures()
+  }, [isOnline, authToken])
 
   useEffect(() => {
     if (authUser?.platformRole !== 'platform_admin') return
@@ -1426,19 +1580,118 @@ export default function App() {
                 }}>Start voice note</button>
               </div>
               <div className="feature-card">
-                <span className="feature-status planned">Planned</span>
+                <span className="feature-status testing">Testing</span>
+                <h3>Crew tasks</h3>
+                <form className="feature-inline-form" onSubmit={async event => {
+                  event.preventDefault()
+                  if (!featureDraft.task.trim()) return
+                  const next = [...featureTasks, { id: String(Date.now()), title: featureDraft.task.trim(), done: false, projectId }]
+                  setFeatureTasks(next)
+                  setFeatureDraft(current => ({ ...current, task: '' }))
+                  await saveFeatureData({ tasks: next })
+                }}>
+                  <input value={featureDraft.task} onChange={event => setFeatureDraft({ ...featureDraft, task: event.target.value })} placeholder="Assign a crew task…" />
+                  <button type="submit">Add</button>
+                </form>
+                <div className="feature-checklist">
+                  {featureTasks.map((task, index) => (
+                    <label key={task.id}>
+                      <input type="checkbox" checked={task.done} onChange={async () => {
+                        const next = featureTasks.map((item, itemIndex) => itemIndex === index ? { ...item, done: !item.done } : item)
+                        setFeatureTasks(next)
+                        await saveFeatureData({ tasks: next })
+                      }} />
+                      <span className={task.done ? 'done' : ''}>{task.title}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="feature-card">
+                <span className="feature-status testing">Testing</span>
+                <h3>Workflow templates</h3>
+                <form className="feature-inline-form" onSubmit={async event => {
+                  event.preventDefault()
+                  if (!featureDraft.template.trim()) return
+                  const next = [...featureTemplates, { id: String(Date.now()), name: featureDraft.template.trim(), items: [] }]
+                  setFeatureTemplates(next)
+                  setFeatureDraft(current => ({ ...current, template: '' }))
+                  await saveFeatureData({ templates: next })
+                }}>
+                  <input value={featureDraft.template} onChange={event => setFeatureDraft({ ...featureDraft, template: event.target.value })} placeholder="Template name…" />
+                  <button type="submit">Save</button>
+                </form>
+                {featureTemplates.map(template => <div className="feature-list-row" key={template.id}>{template.name}</div>)}
+              </div>
+              <div className="feature-card">
+                <span className="feature-status testing">Testing</span>
+                <h3>Client access</h3>
+                <form className="feature-inline-form" onSubmit={event => event.preventDefault()}>
+                  <input value={featureDraft.client} onChange={event => setFeatureDraft({ ...featureDraft, client: event.target.value })} placeholder="Client name or email…" />
+                  <button type="button" onClick={async () => {
+                    if (!featureDraft.client.trim()) return
+                    const next = [...clientAccess, { id: String(Date.now()), name: featureDraft.client.trim(), projectId, live: true }]
+                    setClientAccess(next)
+                    setFeatureDraft(current => ({ ...current, client: '' }))
+                    await saveFeatureData({ clientAccess: next })
+                  }}>Grant</button>
+                </form>
+                {clientAccess.map(client => <div className="feature-list-row" key={client.id}><span>{client.name}</span><strong>{client.live ? 'Live' : 'Off'}</strong></div>)}
+              </div>
+              <div className="feature-card">
+                <span className="feature-status testing">Testing</span>
                 <h3>Room measurement</h3>
-                <p>Camera-based room dimensions and automatic area calculations.</p>
+                <form className="feature-inline-form" onSubmit={async event => {
+                  event.preventDefault()
+                  if (!featureDraft.measurement.trim()) return
+                  const dimensions = featureDraft.measurement.split(/[x×]/i).map(value => Number(value.trim()))
+                  const area = dimensions.length === 2 && dimensions.every(Number.isFinite) ? dimensions[0] * dimensions[1] : null
+                  const next = [...measurements, { id: String(Date.now()), label: featureDraft.measurement.trim(), area }]
+                  setMeasurements(next)
+                  setFeatureDraft(current => ({ ...current, measurement: '' }))
+                  await saveFeatureData({ measurements: next })
+                }}>
+                  <input value={featureDraft.measurement} onChange={event => setFeatureDraft({ ...featureDraft, measurement: event.target.value })} placeholder="Width x length (ft)…" />
+                  <button type="submit">Add</button>
+                </form>
+                {measurements.map(item => <div className="feature-list-row" key={item.id}><span>{item.label}</span>{item.area != null && <strong>{item.area} sq ft</strong>}</div>)}
               </div>
               <div className="feature-card">
-                <span className="feature-status planned">Planned</span>
+                <span className="feature-status testing">Testing</span>
                 <h3>Agreements</h3>
-                <p>Send, sign, and store project agreements securely.</p>
+                <form className="feature-inline-form" onSubmit={async event => {
+                  event.preventDefault()
+                  if (!featureDraft.agreement.trim()) return
+                  const next = [...agreements, { id: String(Date.now()), title: featureDraft.agreement.trim(), status: 'Draft' }]
+                  setAgreements(next)
+                  setFeatureDraft(current => ({ ...current, agreement: '' }))
+                  await saveFeatureData({ agreements: next })
+                }}>
+                  <input value={featureDraft.agreement} onChange={event => setFeatureDraft({ ...featureDraft, agreement: event.target.value })} placeholder="Agreement title…" />
+                  <button type="submit">Create</button>
+                </form>
+                {agreements.map(item => <div className="feature-list-row" key={item.id}><span>{item.title}</span><strong>{item.status}</strong></div>)}
               </div>
               <div className="feature-card">
-                <span className="feature-status planned">Planned</span>
+                <span className="feature-status testing">Testing</span>
                 <h3>Translation</h3>
-                <p>Translate team communication and field notes in real time.</p>
+                <form className="feature-inline-form" onSubmit={async event => {
+                  event.preventDefault()
+                  if (!featureDraft.translation.trim()) return
+                  const next = [...translations, { id: String(Date.now()), text: featureDraft.translation.trim(), translated: featureDraft.translation.trim(), language: 'Field note' }]
+                  setTranslations(next)
+                  setFeatureDraft(current => ({ ...current, translation: '' }))
+                  await saveFeatureData({ translations: next })
+                }}>
+                  <input value={featureDraft.translation} onChange={event => setFeatureDraft({ ...featureDraft, translation: event.target.value })} placeholder="Team note or phrase…" />
+                  <button type="submit">Save</button>
+                </form>
+                {translations.map(item => <div className="feature-list-row" key={item.id}><span>{item.text}</span></div>)}
+              </div>
+              <div className="feature-card">
+                <span className={isOnline ? 'feature-status available' : 'feature-status testing'}>{isOnline ? 'Synced' : 'Offline'}</span>
+                <h3>Offline sync</h3>
+                <p>{offlineQueue.length ? `${offlineQueue.length} capture(s) waiting to sync` : 'No captures waiting. New media syncs automatically.'}</p>
+                <button type="button" onClick={syncOfflineCaptures}>Sync now</button>
               </div>
             </div>
           </div>

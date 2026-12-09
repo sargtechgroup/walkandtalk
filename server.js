@@ -20,9 +20,9 @@ const initialData = {
   users: [],
   platformAdmins: [],
   maintenancePlans: [
-    { id: 'starter', name: 'Starter', status: 'available', progress: 100, features: ['Timestamped photos and videos', 'Project history', 'GPS locations', 'Offline capture'] },
-    { id: 'professional', name: 'Professional', status: 'testing', progress: 65, features: ['Job checklists', 'Crew tasks', 'Live map', 'Client updates'] },
-    { id: 'enterprise', name: 'Enterprise', status: 'planned', progress: 10, features: ['Unlimited reports', 'Room measurement', 'Agreement signing', 'Auto translation'] },
+    { id: 'starter', name: 'Starter', status: 'available', progress: 100, features: ['Timestamped photos and videos', 'Auto-organized project history', 'Turn job photos into reports', 'Send clients live job updates', 'Work offline, sync automatically'] },
+    { id: 'professional', name: 'Professional', status: 'testing', progress: 65, features: ['Track jobs real-time without asking', 'Standardize checklists across teams', 'Auto-generate job reports', 'Assign tasks across every crew', 'Manage multiple jobs in one place', 'View all jobs on a live map', 'Give clients custom access', 'Create proposals using voice notes and photos'] },
+    { id: 'enterprise', name: 'Enterprise', status: 'planned', progress: 10, features: ['Standardize workflows with unlimited templates', 'Auto-generate unlimited job reports', 'See every location in one view', 'Control subcontractor access', 'Measure rooms without leaving camera', 'Send, sign, and store agreements', 'Auto-translate team communication'] },
   ],
   projects: [
     { id: '1', companyId: '00000000-0000-4000-8000-000000000001', name: 'North Yard Inspection', number: 'PRO-1042', location: 'North Yard' },
@@ -32,6 +32,12 @@ const initialData = {
   media: [],
   comments: [],
   notifications: [],
+  tasks: [],
+  templates: [],
+  clientAccess: [],
+  agreements: [],
+  measurements: [],
+  translations: [],
 }
 
 function readData() {
@@ -44,6 +50,12 @@ function readData() {
   data.media ||= []
   data.comments ||= []
   data.notifications ||= []
+  data.tasks ||= []
+  data.templates ||= []
+  data.clientAccess ||= []
+  data.agreements ||= []
+  data.measurements ||= []
+  data.translations ||= []
   data.companies ||= []
   data.users ||= []
   data.platformAdmins ||= []
@@ -61,9 +73,9 @@ function readData() {
   }
   if (data.maintenancePlans.length === 0) {
     data.maintenancePlans = [
-      { id: 'starter', name: 'Starter', status: 'available', progress: 100, features: ['Timestamped photos and videos', 'Project history', 'GPS locations', 'Offline capture'] },
-      { id: 'professional', name: 'Professional', status: 'testing', progress: 65, features: ['Job checklists', 'Crew tasks', 'Live map', 'Client updates'] },
-      { id: 'enterprise', name: 'Enterprise', status: 'planned', progress: 10, features: ['Unlimited reports', 'Room measurement', 'Agreement signing', 'Auto translation'] },
+      { id: 'starter', name: 'Starter', status: 'available', progress: 100, features: ['Timestamped photos and videos', 'Auto-organized project history', 'Turn job photos into reports', 'Send clients live job updates', 'Work offline, sync automatically'] },
+      { id: 'professional', name: 'Professional', status: 'testing', progress: 65, features: ['Track jobs real-time without asking', 'Standardize checklists across teams', 'Auto-generate job reports', 'Assign tasks across every crew', 'Manage multiple jobs in one place', 'View all jobs on a live map', 'Give clients custom access', 'Create proposals using voice notes and photos'] },
+      { id: 'enterprise', name: 'Enterprise', status: 'planned', progress: 10, features: ['Standardize workflows with unlimited templates', 'Auto-generate unlimited job reports', 'See every location in one view', 'Control subcontractor access', 'Measure rooms without leaving camera', 'Send, sign, and store agreements', 'Auto-translate team communication'] },
     ]
   }
   if (data.platformAdmins.length === 0) {
@@ -587,6 +599,36 @@ app.post('/api/notifications/:notificationId/seen', (req, res) => {
   notification.seenAt = new Date().toISOString()
   writeData(data)
   res.json(notification)
+})
+
+app.get('/api/feature-data', authenticate, (req, res) => {
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  res.json({
+    tasks: data.tasks.filter(item => item.companyId === companyId),
+    templates: data.templates.filter(item => item.companyId === companyId),
+    clientAccess: data.clientAccess.filter(item => item.companyId === companyId),
+    agreements: data.agreements.filter(item => item.companyId === companyId),
+    measurements: data.measurements.filter(item => item.companyId === companyId),
+    translations: data.translations.filter(item => item.companyId === companyId),
+  })
+})
+
+app.patch('/api/feature-data', authenticate, (req, res) => {
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations']
+  const response = {}
+  sections.forEach(section => {
+    if (!Array.isArray(req.body[section])) return
+    data[section] = [
+      ...data[section].filter(item => item.companyId !== companyId),
+      ...req.body[section].map(item => ({ ...item, companyId })),
+    ]
+    response[section] = data[section].filter(item => item.companyId === companyId)
+  })
+  writeData(data)
+  res.json(response)
 })
 
 app.delete('/api/walks/:walkId', authenticate, (req, res) => {
