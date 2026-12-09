@@ -19,13 +19,20 @@ const initialData = {
   sessions: [],
   media: [],
   comments: [],
+  notifications: [],
 }
 
 function readData() {
   if (!fs.existsSync(dataFile)) {
     fs.writeFileSync(dataFile, JSON.stringify(initialData, null, 2))
   }
-  return JSON.parse(fs.readFileSync(dataFile, 'utf8'))
+  const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'))
+  data.projects ||= []
+  data.sessions ||= []
+  data.media ||= []
+  data.comments ||= []
+  data.notifications ||= []
+  return data
 }
 
 function writeData(data) {
@@ -97,9 +104,13 @@ app.get('/api/projects/:projectId/walks', (req, res) => {
           capturedAt: item.capturedAt || item.createdAt,
         }))
       const mediaCount = media.length
+      const commentCount = data.comments.filter(comment =>
+        media.some(item => item.id === comment.mediaId)
+      ).length
       return {
         ...session,
         mediaCount,
+        commentCount,
         mediaLocations,
         latestMedia,
         latestUpdate,
@@ -184,8 +195,50 @@ app.post('/api/walks/:walkId/media/:mediaId/comments', (req, res) => {
     createdAt: new Date().toISOString(),
   }
   data.comments.push(comment)
+  data.notifications.push({
+    id: String(Date.now()),
+    walkId: req.params.walkId,
+    mediaId: media.id,
+    commentId: comment.id,
+    text: comment.text,
+    seen: false,
+    createdAt: comment.createdAt,
+  })
   writeData(data)
   res.status(201).json(comment)
+})
+
+app.post('/api/walks/:walkId/viewed', (req, res) => {
+  const data = readData()
+  const session = data.sessions.find(item => item.id === req.params.walkId)
+  if (!session) return res.status(404).json({ error: 'Walk not found.' })
+  session.viewedAt = new Date().toISOString()
+  session.viewedBy = String(req.body.viewer || 'Web reviewer')
+  writeData(data)
+  res.json({ success: true, viewedAt: session.viewedAt, viewedBy: session.viewedBy })
+})
+
+app.get('/api/projects/:projectId/notifications', (req, res) => {
+  const data = readData()
+  const walkIds = new Set(
+    data.sessions
+      .filter(session => session.projectId === req.params.projectId)
+      .map(session => session.id)
+  )
+  const notifications = data.notifications
+    .filter(notification => walkIds.has(notification.walkId) && !notification.seen)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  res.json(notifications)
+})
+
+app.post('/api/notifications/:notificationId/seen', (req, res) => {
+  const data = readData()
+  const notification = data.notifications.find(item => item.id === req.params.notificationId)
+  if (!notification) return res.status(404).json({ error: 'Notification not found.' })
+  notification.seen = true
+  notification.seenAt = new Date().toISOString()
+  writeData(data)
+  res.json(notification)
 })
 
 app.delete('/api/walks/:walkId', (req, res) => {
@@ -203,6 +256,7 @@ app.delete('/api/walks/:walkId', (req, res) => {
 
   const removedMediaIds = new Set(removedMedia.map(item => item.id))
   data.comments = data.comments.filter(comment => !removedMediaIds.has(comment.mediaId))
+  data.notifications = data.notifications.filter(notification => notification.walkId !== session.id)
   data.media = data.media.filter(item => item.sessionId !== session.id)
   data.sessions = data.sessions.filter(item => item.id !== session.id)
   writeData(data)

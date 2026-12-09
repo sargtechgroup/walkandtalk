@@ -110,6 +110,8 @@ export default function App() {
   const [newProject, setNewProject] = useState({ name: '', number: '', location: '' })
   const [installPrompt, setInstallPrompt] = useState(null)
   const [locationStatus, setLocationStatus] = useState('GPS location will be recorded with each capture')
+  const [notifications, setNotifications] = useState([])
+  const [showNotifications, setShowNotifications] = useState(false)
   const [isInstalledApp, setIsInstalledApp] = useState(() =>
     window.matchMedia('(display-mode: standalone)').matches ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
@@ -214,6 +216,21 @@ export default function App() {
     loadSessions()
   }, [projectId, isInstalledApp])
 
+  useEffect(() => {
+    if (!projectId) return undefined
+    const loadNotifications = async () => {
+      try {
+        const response = await fetch(`/api/projects/${projectId}/notifications`)
+        if (response.ok) setNotifications(await response.json())
+      } catch {
+        // Notification polling will retry on the next interval.
+      }
+    }
+    loadNotifications()
+    const interval = window.setInterval(loadNotifications, 15000)
+    return () => window.clearInterval(interval)
+  }, [projectId])
+
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach(track => track.stop())
   }, [])
@@ -309,6 +326,18 @@ export default function App() {
     setSessionId(walkId)
     setCaptures(data.media || [])
     setSelectedCapture((data.media || [])[0] || null)
+    if (!isInstalledApp) {
+      await fetch(`/api/walks/${walkId}/viewed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ viewer: 'Web reviewer' }),
+      })
+      setSessions(current => current.map(session =>
+        session.id === walkId
+          ? { ...session, viewedAt: new Date().toISOString(), viewedBy: 'Web reviewer' }
+          : session
+      ))
+    }
   }
 
   const deleteWalk = async walkId => {
@@ -447,7 +476,40 @@ export default function App() {
             <span>Work-site field capture</span>
           </div>
         </div>
-        <button className="primary" onClick={() => setShowProjectModal(true)}>+ New project</button>
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className={`notification-button ${notifications.length > 0 ? 'unread' : ''}`}
+            onClick={() => setShowNotifications(current => !current)}
+            title="Comment notifications"
+          >
+            Notifications
+            {notifications.length > 0 && <span>{notifications.length}</span>}
+          </button>
+          <button className="primary" onClick={() => setShowProjectModal(true)}>+ New project</button>
+        </div>
+        {showNotifications && (
+          <div className="notification-panel">
+            <h3>Comment notifications</h3>
+            {notifications.length === 0 ? (
+              <p>No unread comments.</p>
+            ) : notifications.map(notification => (
+              <button
+                type="button"
+                key={notification.id}
+                onClick={async () => {
+                  await fetch(`/api/notifications/${notification.id}/seen`, { method: 'POST' })
+                  setNotifications(current => current.filter(item => item.id !== notification.id))
+                  openWalk(notification.walkId)
+                  setShowNotifications(false)
+                }}
+              >
+                <strong>{notification.text}</strong>
+                <span>{formatRecordedDate(notification.createdAt)}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       <nav className="projectbar">
@@ -478,7 +540,7 @@ export default function App() {
                 onClick={() => openWalk(item.id)}
               >
                 <strong>{item.title}</strong>
-                <span>{formatRecordedDate(item.createdAt)} · {item.mediaCount || 0} captures</span>
+                <span>{formatRecordedDate(item.createdAt)} · {item.mediaCount || 0} captures · {item.viewedAt ? 'Viewed' : 'Not viewed'}</span>
               </button>
               <button
                 type="button"
