@@ -32,6 +32,15 @@ function formatLocation(item) {
   return `${Number(item.latitude).toFixed(6)}, ${Number(item.longitude).toFixed(6)}`
 }
 
+function enterFullscreen(element) {
+  if (!element) return
+  if (typeof element.requestFullscreen === 'function') {
+    element.requestFullscreen().catch(() => {})
+  } else if (typeof element.webkitEnterFullscreen === 'function') {
+    element.webkitEnterFullscreen()
+  }
+}
+
 export default function App() {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
@@ -278,7 +287,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'}`}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">W</div>
@@ -329,6 +338,11 @@ export default function App() {
             <>
               <div className="camera">
                 <video ref={videoRef} muted playsInline />
+                {cameraOn && (
+                  <button className="camera-fullscreen" type="button" onClick={() => enterFullscreen(videoRef.current)}>
+                    Full screen
+                  </button>
+                )}
                 {!cameraOn && (
                   <button className="start-camera" onClick={startCamera}>Start camera</button>
                 )}
@@ -350,15 +364,19 @@ export default function App() {
                       <h3>Videos</h3>
                       <div className="video-grid">
                         {videoCaptures.map(item => (
-                          <button
+                          <div
                             key={item.id}
                             className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
                             onClick={() => { setSelectedCapture(item); setMarker(null) }}
                           >
-                            <video src={item.url} controls preload="metadata" />
+                            <video src={item.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
+                            <button type="button" className="video-fullscreen" onClick={event => {
+                              event.stopPropagation()
+                              enterFullscreen(event.currentTarget.previousElementSibling)
+                            }}>Full screen</button>
                             <span>{item.name} · {item.comments?.length || 0}</span>
                             <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
-                          </button>
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -392,15 +410,19 @@ export default function App() {
                     <h2>Videos</h2>
                     <div className="video-grid">
                       {videoCaptures.map(item => (
-                        <button
+                        <div
                           key={item.id}
                           className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
                           onClick={() => { setSelectedCapture(item); setMarker(null) }}
                         >
-                          <video src={item.url} controls preload="metadata" />
+                          <video src={item.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
+                          <button type="button" className="video-fullscreen" onClick={event => {
+                            event.stopPropagation()
+                            enterFullscreen(event.currentTarget.previousElementSibling)
+                          }}>Full screen</button>
                           <span>{item.name}</span>
                           <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
-                        </button>
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -452,7 +474,7 @@ export default function App() {
               <div className="media-preview">
                 {selectedCapture.type === 'photo'
                   ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
-                  : <video src={selectedCapture.url} controls onClick={markMedia} />}
+                  : <video src={selectedCapture.url} controls onClick={markMedia} onDoubleClick={event => enterFullscreen(event.currentTarget)} />}
                 {selectedCapture.comments.map((item, index) => item.x != null && item.y != null && (
                   <span key={item.id} className="marker" style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}>{index + 1}</span>
                 ))}
