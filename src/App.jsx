@@ -635,29 +635,31 @@ export default function App() {
             <span>Photo timeline</span>
             <span>Video captures</span>
           </div>
-          <div className="auth-feature-grid">
+          <div className="auth-feature-grid tier-grid">
             <div>
-              <strong>Capture every job</strong>
+              <span className="tier-status available">Available</span>
+              <strong>Starter</strong>
               <ul>
                 <li>Timestamped photos and videos</li>
                 <li>Auto-organized project history</li>
-                <li>Generate reports from field work</li>
-                <li>Live client job updates</li>
+                <li>GPS work-site locations</li>
                 <li>Offline capture with auto-sync</li>
               </ul>
             </div>
             <div>
-              <strong>Manage every crew</strong>
+              <span className="tier-status testing">Testing</span>
+              <strong>Professional</strong>
               <ul>
                 <li>Real-time job tracking</li>
                 <li>Standard team checklists</li>
                 <li>Assign tasks across crews</li>
                 <li>Multiple jobs on one map</li>
-                <li>Custom client access</li>
+                <li>Live job updates and comments</li>
               </ul>
             </div>
             <div>
-              <strong>Keep work moving</strong>
+              <span className="tier-status planned">Planned</span>
+              <strong>Enterprise</strong>
               <ul>
                 <li>Unlimited workflow templates</li>
                 <li>Unlimited job reports</li>

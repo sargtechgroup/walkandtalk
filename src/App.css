@@ -160,3 +160,4 @@ button { cursor: pointer; }
 }
 .auth-feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}.auth-feature-grid>div{border:1px solid rgba(255,255,255,.12);border-radius:14px;background:rgba(255,255,255,.06);padding:12px}.auth-feature-grid strong{display:block;margin-bottom:7px;color:white;font-size:12px}.auth-feature-grid ul{margin:0;padding-left:16px;color:#cbd5e1;font-size:10px;line-height:1.55}.auth-feature-grid li{margin:2px 0}
 @media(max-width:780px){.auth-feature-grid{display:none}}
+.tier-grid>div{min-height:178px}.tier-status{display:inline-flex;margin-bottom:8px;border-radius:999px;padding:4px 7px;font-size:9px;font-weight:900;text-transform:uppercase}.tier-status.available{background:#10b981;color:#052e16}.tier-status.testing{background:#f59e0b;color:#451a03}.tier-status.planned{background:#64748b;color:white}
