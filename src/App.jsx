@@ -256,6 +256,11 @@ export default function App() {
     setSessionId('')
     setCaptures([])
     setSelectedCapture(null)
+    setCompanyInviteId('')
+    setAuthMode('login')
+    const url = new URL(window.location.href)
+    url.searchParams.delete('company')
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
   }
   useEffect(() => {
     if (!authToken) return undefined
