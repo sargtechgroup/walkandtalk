@@ -78,6 +78,13 @@ export default function App() {
       sessionTitle: session.title,
     }))
   )
+  const latestMedia = sessions
+    .flatMap(session => (session.latestMedia || []).map(item => ({
+      ...item,
+      sessionId: session.id,
+    })))
+    .sort((a, b) => (b.capturedAt || '').localeCompare(a.capturedAt || ''))
+    .slice(0, 6)
   const projectHasRecentUpdate = sessions.some(session => session.hasRecentUpdate)
   const latestProjectUpdate = sessions.reduce((latest, session) => {
     return session.latestUpdate && (!latest || session.latestUpdate > latest)
@@ -558,6 +565,29 @@ export default function App() {
                       <span className="map-pin">●</span>
                       <strong>{project?.name || 'No project selected'}</strong>
                       <span>{locationCaptures.length === 0 ? 'No submitted GPS locations yet' : 'Location unavailable'}</span>
+                    </div>
+                  )}
+                  {latestMedia.length > 0 && (
+                    <div className="latest-media-strip">
+                      <strong>Latest captures</strong>
+                      <div className="latest-media-grid">
+                        {latestMedia.map(item => (
+                          <button
+                            type="button"
+                            key={item.id}
+                            className="latest-media-thumb"
+                            onClick={async () => {
+                              await openWalk(item.sessionId)
+                            }}
+                            title={`${item.name} · ${formatRecordedDate(item.capturedAt)}`}
+                          >
+                            {item.type === 'photo'
+                              ? <img src={item.url} alt={item.name} />
+                              : <video src={item.url} muted preload="metadata" />}
+                            {item.type === 'video' && <span className="latest-video-label">Video</span>}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                   <div className="project-status-card">

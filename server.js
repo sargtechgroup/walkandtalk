@@ -85,11 +85,23 @@ app.get('/api/projects/:projectId/walks', (req, res) => {
         const value = item.capturedAt || item.createdAt
         return !latest || value > latest ? value : latest
       }, null)
+      const latestMedia = media
+        .slice()
+        .sort((a, b) => (b.capturedAt || b.createdAt).localeCompare(a.capturedAt || a.createdAt))
+        .slice(0, 6)
+        .map(item => ({
+          id: item.id,
+          type: item.type,
+          name: item.name,
+          url: item.url,
+          capturedAt: item.capturedAt || item.createdAt,
+        }))
       const mediaCount = media.length
       return {
         ...session,
         mediaCount,
         mediaLocations,
+        latestMedia,
         latestUpdate,
         hasRecentUpdate: latestUpdate
           ? Date.now() - new Date(latestUpdate).getTime() <= 7 * 24 * 60 * 60 * 1000
