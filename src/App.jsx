@@ -11,6 +11,14 @@ function formatRecordedDate(dateValue) {
   return `${month} ${day} ${year}`
 }
 
+function formatCaptureHour(dateValue) {
+  const date = dateValue ? new Date(dateValue) : new Date()
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
+}
+
 function getCurrentLocation() {
   return new Promise(resolve => {
     if (!navigator.geolocation) {
@@ -889,47 +897,39 @@ export default function App() {
           ) : (
             sessionId && captures.length > 0 ? (
               <div className="submitted-media timeline-view">
-                {videoCaptures.length > 0 && (
-                  <div className="media-group">
-                    <h2>Videos</h2>
-                    <div className="video-grid">
-                      {videoCaptures.map(item => (
-                        <div
-                          key={item.id}
-                          className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                          onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
-                        >
-                          <video src={item.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
-                          <button type="button" className="video-fullscreen" onClick={event => {
-                            event.stopPropagation()
-                            enterFullscreen(event.currentTarget.previousElementSibling)
-                          }}>Full screen</button>
-                          <span>{item.name}</span>
-                          <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {photoCaptures.length > 0 && (
-                  <div className="media-group">
-                    <h2>Photos</h2>
-                    <div className="photo-grid">
-                      {photoCaptures.map(item => (
-                        <button
-                          key={item.id}
-                          className={`submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                          onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
-                        >
-                          <img src={item.url} alt={item.name} />
-                          <span>{item.name}</span>
-                          <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <div className="hour-timeline">
+                  {captures
+                    .slice()
+                    .sort((a, b) => (a.capturedAt || a.createdAt || '').localeCompare(b.capturedAt || b.createdAt || ''))
+                    .map((item, index) => (
+                      <div key={item.id} className={`hour-timeline-row ${index % 2 === 1 ? 'reverse' : ''}`}>
+                        <time>{formatCaptureHour(item.capturedAt || item.createdAt)}</time>
+                        <span className="hour-timeline-dot" />
+                        {index < captures.length - 1 && <span className="hour-timeline-line" />}
+                        {item.type === 'video'
+                          ? (
+                            <button
+                              type="button"
+                              className={`hour-timeline-card submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                              onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
+                            >
+                              <video src={item.url} controls preload="metadata" />
+                              <span>{item.name}</span>
+                            </button>
+                          )
+                          : (
+                            <button
+                              type="button"
+                              className={`hour-timeline-card submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                              onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
+                            >
+                              <img src={item.url} alt={item.name} />
+                              <span>{item.name}</span>
+                            </button>
+                          )}
+                      </div>
+                    ))}
+                </div>
               </div>
             ) : (
               <div className="install-view">
