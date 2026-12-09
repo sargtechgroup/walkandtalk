@@ -112,11 +112,31 @@ export default function App() {
   const [locationStatus, setLocationStatus] = useState('GPS location will be recorded with each capture')
   const [notifications, setNotifications] = useState([])
   const [showNotifications, setShowNotifications] = useState(false)
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem('walk-token') || '')
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('walk-user')) || null
+    } catch {
+      return null
+    }
+  })
+  const [authCompany, setAuthCompany] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('walk-company')) || null
+    } catch {
+      return null
+    }
+  })
+  const [authMode, setAuthMode] = useState('login')
+  const [authForm, setAuthForm] = useState({ companyName: '', name: '', email: '', password: '' })
+  const [showUserModal, setShowUserModal] = useState(false)
+  const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'member' })
   const [isInstalledApp, setIsInstalledApp] = useState(() =>
     window.matchMedia('(display-mode: standalone)').matches ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
     window.navigator.standalone === true
   )
+  const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {}
 
   const project = projects.find(item => item.id === projectId)
   const videoCaptures = captures.filter(item => item.type === 'video')
@@ -161,7 +181,7 @@ export default function App() {
   useEffect(() => {
     const loadProjects = async () => {
       try {
-        const response = await fetch('/api/projects')
+        const response = await fetch('/api/projects', { headers: authHeaders })
         if (!response.ok) return
         const loaded = await response.json()
         setProjects(loaded)
@@ -171,7 +191,7 @@ export default function App() {
       }
     }
     loadProjects()
-  }, [])
+  }, [authToken])
 
   useEffect(() => {
     if (!projectId) {
@@ -180,7 +200,7 @@ export default function App() {
     }
     const loadSessions = async () => {
       try {
-        const response = await fetch(`/api/projects/${projectId}/walks`)
+        const response = await fetch(`/api/projects/${projectId}/walks`, { headers: authHeaders })
         if (response.ok) {
           const loaded = await response.json()
           setSessions(loaded)
@@ -194,7 +214,7 @@ export default function App() {
             } else {
               const createResponse = await fetch(`/api/projects/${projectId}/walks`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { ...authHeaders, 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   title: `Walk recorded ${formatRecordedDate(new Date())}`,
                 }),
@@ -214,13 +234,13 @@ export default function App() {
       }
     }
     loadSessions()
-  }, [projectId, isInstalledApp])
+  }, [projectId, isInstalledApp, authToken])
 
   useEffect(() => {
     if (!projectId) return undefined
     const loadNotifications = async () => {
       try {
-        const response = await fetch(`/api/projects/${projectId}/notifications`)
+        const response = await fetch(`/api/projects/${projectId}/notifications`, { headers: authHeaders })
         if (response.ok) setNotifications(await response.json())
       } catch {
         // Notification polling will retry on the next interval.
@@ -229,7 +249,7 @@ export default function App() {
     loadNotifications()
     const interval = window.setInterval(loadNotifications, 15000)
     return () => window.clearInterval(interval)
-  }, [projectId])
+  }, [projectId, authToken])
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach(track => track.stop())
@@ -305,7 +325,7 @@ export default function App() {
     if (!newProject.name.trim()) return
     const response = await fetch('/api/projects', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify(newProject),
     })
     if (!response.ok) {
@@ -320,7 +340,7 @@ export default function App() {
   }
 
   const openWalk = async walkId => {
-    const response = await fetch(`/api/walks/${walkId}`)
+    const response = await fetch(`/api/walks/${walkId}`, { headers: authHeaders })
     if (!response.ok) return
     const data = await response.json()
     setSessionId(walkId)
@@ -329,7 +349,7 @@ export default function App() {
     if (!isInstalledApp) {
       await fetch(`/api/walks/${walkId}/viewed`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ viewer: 'Web reviewer' }),
       })
       setSessions(current => current.map(session =>
@@ -342,7 +362,7 @@ export default function App() {
 
   const deleteWalk = async walkId => {
     if (!window.confirm('Remove this walk and all of its photos, videos, and comments?')) return
-    const response = await fetch(`/api/walks/${walkId}`, { method: 'DELETE' })
+    const response = await fetch(`/api/walks/${walkId}`, { method: 'DELETE', headers: authHeaders })
     if (!response.ok) {
       setError((await response.json()).error || 'Could not remove walk.')
       return
@@ -360,7 +380,7 @@ export default function App() {
     }
     const response = await fetch(`/api/projects/${project.id}/walks`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: `Walk recorded ${formatRecordedDate(new Date())}`,
       }),
@@ -396,6 +416,7 @@ export default function App() {
     }
     const response = await fetch(`/api/walks/${sessionId}/media`, {
       method: 'POST',
+      headers: authHeaders,
       body: form,
     })
     if (!response.ok) {
@@ -444,6 +465,53 @@ export default function App() {
     })
   }
 
+  const submitAuth = async event => {
+    event.preventDefault()
+    const isRegister = authMode === 'register'
+    const response = await fetch(isRegister ? '/api/auth/register-company' : '/api/auth/login', {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify(authForm),
+    })
+    const data = await response.json()
+    if (!response.ok) {
+      setError(data.error || 'Sign-in failed.')
+      return
+    }
+    localStorage.setItem('walk-token', data.token)
+    localStorage.setItem('walk-user', JSON.stringify(data.user))
+    localStorage.setItem('walk-company', JSON.stringify(data.company))
+    setAuthToken(data.token)
+    setAuthUser(data.user)
+    setAuthCompany(data.company)
+    setError('')
+  }
+
+  const logout = () => {
+    localStorage.removeItem('walk-token')
+    localStorage.removeItem('walk-user')
+    localStorage.removeItem('walk-company')
+    setAuthToken('')
+    setAuthUser(null)
+    setAuthCompany(null)
+  }
+
+  const addUser = async event => {
+    event.preventDefault()
+    const response = await fetch('/api/auth/users', {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify(newUser),
+    })
+    const data = await response.json()
+    if (!response.ok) {
+      setError(data.error || 'Could not add user.')
+      return
+    }
+    setShowUserModal(false)
+    setNewUser({ name: '', email: '', password: '', role: 'member' })
+  }
+
   const addComment = async event => {
     event.preventDefault()
     if (!selectedCapture || !comment.trim()) return
@@ -466,6 +534,34 @@ export default function App() {
     await openWalk(sessionId)
   }
 
+  if (!authToken) {
+    return (
+      <div className="auth-screen">
+        <form className="auth-card" onSubmit={submitAuth}>
+          <div className="auth-logo">W</div>
+          <h1>WalkAndTalk</h1>
+          <p>{authMode === 'register' ? 'Create your company and admin account.' : 'Sign in to your company.'}</p>
+          {authMode === 'register' && (
+            <label>Company name<input required value={authForm.companyName} onChange={event => setAuthForm({ ...authForm, companyName: event.target.value })} /></label>
+          )}
+          {authMode === 'register' && (
+            <label>Your name<input required value={authForm.name} onChange={event => setAuthForm({ ...authForm, name: event.target.value })} /></label>
+          )}
+          <label>Email<input required type="email" value={authForm.email} onChange={event => setAuthForm({ ...authForm, email: event.target.value })} /></label>
+          <label>Password<input required type="password" minLength={8} value={authForm.password} onChange={event => setAuthForm({ ...authForm, password: event.target.value })} /></label>
+          {error && <div className="auth-error">{error}</div>}
+          <button className="primary auth-submit" type="submit">{authMode === 'register' ? 'Create company' : 'Sign in'}</button>
+          <button type="button" className="auth-switch" onClick={() => {
+            setAuthMode(current => current === 'login' ? 'register' : 'login')
+            setError('')
+          }}>
+            {authMode === 'register' ? 'Already have an account? Sign in' : 'New company? Create an account'}
+          </button>
+        </form>
+      </div>
+    )
+  }
+
   return (
     <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'} ${!isInstalledApp && !sessionId ? 'map-active' : ''}`}>
       <header className="topbar">
@@ -477,6 +573,10 @@ export default function App() {
           </div>
         </div>
         <div className="topbar-actions">
+          <div className="current-account">
+            <strong>{authCompany?.name || 'Company'}</strong>
+            <span>{authUser?.name || authUser?.email}</span>
+          </div>
           <button
             type="button"
             className={`notification-button ${notifications.length > 0 ? 'unread' : ''}`}
@@ -487,6 +587,10 @@ export default function App() {
             {notifications.length > 0 && <span>{notifications.length}</span>}
           </button>
           <button className="primary" onClick={() => setShowProjectModal(true)}>+ New project</button>
+          {authUser?.role === 'admin' && (
+            <button type="button" className="add-user-button" onClick={() => setShowUserModal(true)}>+ User</button>
+          )}
+          <button type="button" className="logout-button" onClick={logout}>Sign out</button>
         </div>
         {showNotifications && (
           <div className="notification-panel">
@@ -498,7 +602,7 @@ export default function App() {
                 type="button"
                 key={notification.id}
                 onClick={async () => {
-                  await fetch(`/api/notifications/${notification.id}/seen`, { method: 'POST' })
+                  await fetch(`/api/notifications/${notification.id}/seen`, { method: 'POST', headers: authHeaders })
                   setNotifications(current => current.filter(item => item.id !== notification.id))
                   openWalk(notification.walkId)
                   setShowNotifications(false)
@@ -790,6 +894,21 @@ export default function App() {
             <div className="modal-actions">
               <button type="button" onClick={() => setShowProjectModal(false)}>Cancel</button>
               <button className="primary" type="submit">Add project</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {showUserModal && (
+        <div className="modal-backdrop" onMouseDown={() => setShowUserModal(false)}>
+          <form className="modal" onSubmit={addUser} onMouseDown={event => event.stopPropagation()}>
+            <h2>Add company user</h2>
+            <label>Name<input required value={newUser.name} onChange={event => setNewUser({ ...newUser, name: event.target.value })} /></label>
+            <label>Email<input required type="email" value={newUser.email} onChange={event => setNewUser({ ...newUser, email: event.target.value })} /></label>
+            <label>Password<input required type="password" minLength={8} value={newUser.password} onChange={event => setNewUser({ ...newUser, password: event.target.value })} /></label>
+            <label>Role<select value={newUser.role} onChange={event => setNewUser({ ...newUser, role: event.target.value })}><option value="member">Member</option><option value="admin">Admin</option></select></label>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setShowUserModal(false)}>Cancel</button>
+              <button className="primary" type="submit">Add user</button>
             </div>
           </form>
         </div>

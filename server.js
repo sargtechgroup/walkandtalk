@@ -3,6 +3,8 @@ import multer from 'multer'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import crypto from 'crypto'
+import bcrypt from 'bcryptjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
@@ -12,9 +14,11 @@ const uploadDir = path.join(__dirname, 'uploads')
 fs.mkdirSync(uploadDir, { recursive: true })
 
 const initialData = {
+  companies: [],
+  users: [],
   projects: [
-    { id: '1', name: 'North Yard Inspection', number: 'PRO-1042', location: 'North Yard' },
-    { id: '2', name: 'Downtown Retrofit', number: 'PRO-1045', location: 'Downtown' },
+    { id: '1', companyId: '00000000-0000-4000-8000-000000000001', name: 'North Yard Inspection', number: 'PRO-1042', location: 'North Yard' },
+    { id: '2', companyId: '00000000-0000-4000-8000-000000000001', name: 'Downtown Retrofit', number: 'PRO-1045', location: 'Downtown' },
   ],
   sessions: [],
   media: [],
@@ -32,6 +36,31 @@ function readData() {
   data.media ||= []
   data.comments ||= []
   data.notifications ||= []
+  data.companies ||= []
+  data.users ||= []
+  if (data.companies.length === 0) {
+    data.companies.push({
+      id: '00000000-0000-4000-8000-000000000001',
+      name: 'Default Company',
+      createdAt: new Date().toISOString(),
+    })
+  }
+  const defaultCompanyId = data.companies[0].id
+  data.projects.forEach(project => {
+    if (!project.companyId) project.companyId = defaultCompanyId
+  })
+  data.sessions.forEach(session => {
+    if (!session.companyId) {
+      const project = data.projects.find(item => item.id === session.projectId)
+      session.companyId = project?.companyId || defaultCompanyId
+    }
+  })
+  data.media.forEach(item => {
+    if (!item.companyId) {
+      const session = data.sessions.find(session => session.id === item.sessionId)
+      item.companyId = session?.companyId || defaultCompanyId
+    }
+  })
   return data
 }
 
@@ -50,20 +79,116 @@ const upload = multer({
   limits: { fileSize: 250 * 1024 * 1024 },
 })
 
+const authTokens = new Map()
+
+function getBearerToken(req) {
+  const value = req.headers.authorization
+  if (!value?.startsWith('Bearer ')) return null
+  return value.slice(7)
+}
+
+function authenticate(req, res, next) {
+  const token = getBearerToken(req)
+  const userId = token ? authTokens.get(token) : null
+  if (!userId) return res.status(401).json({ error: 'Please sign in.' })
+  const data = readData()
+  const user = data.users.find(item => item.id === userId)
+  if (!user) return res.status(401).json({ error: 'Account not found.' })
+  req.user = user
+  next()
+}
+
 app.use(express.json({ limit: '2mb' }))
 app.use('/uploads', express.static(uploadDir))
 
-app.get('/api/projects', (_req, res) => {
-  res.json(readData().projects)
+app.post('/api/auth/register-company', async (req, res) => {
+  const data = readData()
+  const companyName = String(req.body.companyName || '').trim()
+  const name = String(req.body.name || '').trim()
+  const email = String(req.body.email || '').trim().toLowerCase()
+  const password = String(req.body.password || '')
+  if (!companyName || !name || !email || password.length < 8) {
+    return res.status(400).json({ error: 'Company name, name, email, and an 8-character password are required.' })
+  }
+  if (data.users.some(user => user.email === email)) {
+    return res.status(409).json({ error: 'That email is already registered.' })
+  }
+  const company = {
+    id: crypto.randomUUID(),
+    name: companyName,
+    createdAt: new Date().toISOString(),
+  }
+  const user = {
+    id: crypto.randomUUID(),
+    companyId: company.id,
+    name,
+    email,
+    passwordHash: await bcrypt.hash(password, 12),
+    role: 'admin',
+    createdAt: new Date().toISOString(),
+  }
+  data.companies.push(company)
+  data.users.push(user)
+  writeData(data)
+  const token = crypto.randomBytes(32).toString('hex')
+  authTokens.set(token, user.id)
+  res.status(201).json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId }, company })
 })
 
-app.post('/api/projects', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
+  const data = readData()
+  const email = String(req.body.email || '').trim().toLowerCase()
+  const password = String(req.body.password || '')
+  const user = data.users.find(item => item.email === email)
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    return res.status(401).json({ error: 'Invalid email or password.' })
+  }
+  const company = data.companies.find(item => item.id === user.companyId)
+  const token = crypto.randomBytes(32).toString('hex')
+  authTokens.set(token, user.id)
+  res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId }, company })
+})
+
+app.post('/api/auth/users', authenticate, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admins can add users.' })
+  const data = readData()
+  const name = String(req.body.name || '').trim()
+  const email = String(req.body.email || '').trim().toLowerCase()
+  const password = String(req.body.password || '')
+  const role = req.body.role === 'admin' ? 'admin' : 'member'
+  if (!name || !email || password.length < 8) {
+    return res.status(400).json({ error: 'Name, email, and an 8-character password are required.' })
+  }
+  if (data.users.some(user => user.email === email)) {
+    return res.status(409).json({ error: 'That email is already registered.' })
+  }
+  const user = {
+    id: crypto.randomUUID(),
+    companyId: req.user.companyId,
+    name,
+    email,
+    passwordHash: await bcrypt.hash(password, 12),
+    role,
+    createdAt: new Date().toISOString(),
+  }
+  data.users.push(user)
+  writeData(data)
+  res.status(201).json({ id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId })
+})
+
+app.get('/api/projects', authenticate, (req, res) => {
+  const data = readData()
+  res.json(data.projects.filter(project => project.companyId === req.user.companyId))
+})
+
+app.post('/api/projects', authenticate, (req, res) => {
   const data = readData()
   if (!String(req.body.name || '').trim()) {
     return res.status(400).json({ error: 'Project name is required.' })
   }
   const project = {
     id: String(Date.now()),
+    companyId: req.user.companyId,
     name: req.body.name.trim(),
     number: String(req.body.number || '').trim(),
     location: String(req.body.location || '').trim(),
@@ -73,10 +198,12 @@ app.post('/api/projects', (req, res) => {
   res.status(201).json(project)
 })
 
-app.get('/api/projects/:projectId/walks', (req, res) => {
+app.get('/api/projects/:projectId/walks', authenticate, (req, res) => {
   const data = readData()
+  const project = data.projects.find(item => item.id === req.params.projectId && item.companyId === req.user.companyId)
+  if (!project) return res.status(404).json({ error: 'Project not found.' })
   const sessions = data.sessions
-    .filter(session => session.projectId === req.params.projectId)
+    .filter(session => session.projectId === req.params.projectId && session.companyId === req.user.companyId)
     .map(session => {
       const media = data.media.filter(item => item.sessionId === session.id)
       const mediaLocations = media
@@ -123,13 +250,14 @@ app.get('/api/projects/:projectId/walks', (req, res) => {
   res.json(sessions)
 })
 
-app.post('/api/projects/:projectId/walks', (req, res) => {
+app.post('/api/projects/:projectId/walks', authenticate, (req, res) => {
   const data = readData()
-  const project = data.projects.find(item => item.id === req.params.projectId)
+  const project = data.projects.find(item => item.id === req.params.projectId && item.companyId === req.user.companyId)
   if (!project) return res.status(404).json({ error: 'Project not found.' })
   const session = {
     id: String(Date.now()),
     projectId: project.id,
+    companyId: req.user.companyId,
     title: String(req.body.title || `Walk ${new Date().toLocaleString()}`).trim(),
     createdAt: new Date().toISOString(),
   }
@@ -138,9 +266,9 @@ app.post('/api/projects/:projectId/walks', (req, res) => {
   res.status(201).json(session)
 })
 
-app.get('/api/walks/:walkId', (req, res) => {
+app.get('/api/walks/:walkId', authenticate, (req, res) => {
   const data = readData()
-  const session = data.sessions.find(item => item.id === req.params.walkId)
+  const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === req.user.companyId)
   if (!session) return res.status(404).json({ error: 'Walk not found.' })
   const media = data.media
     .filter(item => item.sessionId === session.id)
@@ -152,14 +280,15 @@ app.get('/api/walks/:walkId', (req, res) => {
   res.json({ session, media })
 })
 
-app.post('/api/walks/:walkId/media', upload.single('file'), (req, res) => {
+app.post('/api/walks/:walkId/media', authenticate, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Photo or video file is required.' })
   const data = readData()
-  const session = data.sessions.find(item => item.id === req.params.walkId)
+  const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === req.user.companyId)
   if (!session) return res.status(404).json({ error: 'Walk not found.' })
   const media = {
     id: String(Date.now()),
     sessionId: session.id,
+    companyId: req.user.companyId,
     type: req.body.type === 'video' ? 'video' : 'photo',
     name: String(req.body.name || req.file.originalname),
     url: `/uploads/${req.file.filename}`,
@@ -175,11 +304,12 @@ app.post('/api/walks/:walkId/media', upload.single('file'), (req, res) => {
   res.status(201).json({ ...media, comments: [] })
 })
 
-app.post('/api/walks/:walkId/media/:mediaId/comments', (req, res) => {
+app.post('/api/walks/:walkId/media/:mediaId/comments', authenticate, (req, res) => {
   const data = readData()
   const media = data.media.find(item =>
     item.id === req.params.mediaId &&
-    item.sessionId === req.params.walkId
+    item.sessionId === req.params.walkId &&
+    item.companyId === req.user.companyId
   )
   if (!media) return res.status(404).json({ error: 'Media not found.' })
   if (!String(req.body.text || '').trim()) {
@@ -208,9 +338,9 @@ app.post('/api/walks/:walkId/media/:mediaId/comments', (req, res) => {
   res.status(201).json(comment)
 })
 
-app.post('/api/walks/:walkId/viewed', (req, res) => {
+app.post('/api/walks/:walkId/viewed', authenticate, (req, res) => {
   const data = readData()
-  const session = data.sessions.find(item => item.id === req.params.walkId)
+  const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === req.user.companyId)
   if (!session) return res.status(404).json({ error: 'Walk not found.' })
   session.viewedAt = new Date().toISOString()
   session.viewedBy = String(req.body.viewer || 'Web reviewer')
@@ -218,11 +348,11 @@ app.post('/api/walks/:walkId/viewed', (req, res) => {
   res.json({ success: true, viewedAt: session.viewedAt, viewedBy: session.viewedBy })
 })
 
-app.get('/api/projects/:projectId/notifications', (req, res) => {
+app.get('/api/projects/:projectId/notifications', authenticate, (req, res) => {
   const data = readData()
   const walkIds = new Set(
     data.sessions
-      .filter(session => session.projectId === req.params.projectId)
+    .filter(session => session.projectId === req.params.projectId && session.companyId === req.user.companyId)
       .map(session => session.id)
   )
   const notifications = data.notifications
@@ -231,19 +361,22 @@ app.get('/api/projects/:projectId/notifications', (req, res) => {
   res.json(notifications)
 })
 
-app.post('/api/notifications/:notificationId/seen', (req, res) => {
+app.post('/api/notifications/:notificationId/seen', authenticate, (req, res) => {
   const data = readData()
   const notification = data.notifications.find(item => item.id === req.params.notificationId)
   if (!notification) return res.status(404).json({ error: 'Notification not found.' })
+  const session = data.sessions.find(item => item.id === notification.walkId)
+  if (!session || session.companyId !== req.user.companyId) return res.status(404).json({ error: 'Notification not found.' })
   notification.seen = true
   notification.seenAt = new Date().toISOString()
   writeData(data)
   res.json(notification)
 })
 
-app.delete('/api/walks/:walkId', (req, res) => {
+app.delete('/api/walks/:walkId', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admins can remove walks.' })
   const data = readData()
-  const session = data.sessions.find(item => item.id === req.params.walkId)
+  const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === req.user.companyId)
   if (!session) return res.status(404).json({ error: 'Walk not found.' })
 
   const removedMedia = data.media.filter(item => item.sessionId === session.id)
