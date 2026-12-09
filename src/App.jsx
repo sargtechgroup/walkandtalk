@@ -358,6 +358,7 @@ export default function App() {
     setSessionId(walkId)
     setCaptures(data.media || [])
     setSelectedCapture((data.media || [])[0] || null)
+    if (isInstalledApp) setPwaView('captures')
     setShowCommentDrawer(true)
     if (!isInstalledApp) {
       await fetch(`/api/walks/${walkId}/viewed`, {
@@ -612,9 +613,11 @@ export default function App() {
             <button
               type="button"
               className="pwa-mode-button"
-              onClick={() => setPwaView(current => current === 'map' ? 'camera' : 'map')}
+              onClick={() => setPwaView(current =>
+                current === 'map' ? 'camera' : current === 'camera' ? 'captures' : 'map'
+              )}
             >
-              {pwaView === 'map' ? 'Camera' : 'Map'}
+              {pwaView === 'map' ? 'Camera' : pwaView === 'camera' ? 'Captures' : 'Map'}
             </button>
           )}
           <div className="current-account">
@@ -721,6 +724,24 @@ export default function App() {
             </div>
           ))}
           {sessions.length === 0 && <p className="empty">No walks yet. Start a new walk for this project.</p>}
+          {isInstalledApp && captures.length > 0 && (
+            <div className="pwa-capture-list">
+              <h3>Selected walk captures</h3>
+              {captures.map(item => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className={`pwa-capture-thumb ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                  onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true); setPwaView('captures') }}
+                >
+                  {item.type === 'photo'
+                    ? <img src={item.url} alt={item.name} />
+                    : <video src={item.url} muted preload="metadata" />}
+                  <span>{item.type === 'photo' ? 'Photo' : 'Video'}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </aside>
 
         <section className="capture">
@@ -796,6 +817,16 @@ export default function App() {
                 </div>
               )}
             </>
+          ) : isInstalledApp && pwaView === 'captures' ? (
+            <div className="pwa-selected-media">
+              {selectedCapture ? (
+                selectedCapture.type === 'photo'
+                  ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
+                  : <video src={selectedCapture.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
+              ) : (
+                <div className="empty-comment">Select a capture from the left menu.</div>
+              )}
+            </div>
           ) : isInstalledApp && pwaView === 'map' ? (
             <div className="project-map pwa-project-map">
               <div className="map-header">
