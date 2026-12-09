@@ -113,6 +113,7 @@ export default function App() {
   const [notifications, setNotifications] = useState([])
   const [showNotifications, setShowNotifications] = useState(false)
   const [showCommentDrawer, setShowCommentDrawer] = useState(true)
+  const [pwaView, setPwaView] = useState('map')
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('walk-token') || '')
   const [authUser, setAuthUser] = useState(() => {
     try {
@@ -607,6 +608,15 @@ export default function App() {
           </div>
         </div>
         <div className="topbar-actions">
+          {isInstalledApp && (
+            <button
+              type="button"
+              className="pwa-mode-button"
+              onClick={() => setPwaView(current => current === 'map' ? 'camera' : 'map')}
+            >
+              {pwaView === 'map' ? 'Camera' : 'Map'}
+            </button>
+          )}
           <div className="current-account">
             <strong>{authCompany?.name || 'Company'}</strong>
             <span>{authUser?.name || authUser?.email}</span>
@@ -714,7 +724,7 @@ export default function App() {
         </aside>
 
         <section className="capture">
-          {isInstalledApp ? (
+          {isInstalledApp && pwaView === 'camera' ? (
             <>
               <div className="location-status" role="status">
                 <span>{locationStatus}</span>
@@ -786,6 +796,32 @@ export default function App() {
                 </div>
               )}
             </>
+          ) : isInstalledApp && pwaView === 'map' ? (
+            <div className="project-map pwa-project-map">
+              <div className="map-header">
+                <div>
+                  <h2>Project locations</h2>
+                  <span>{project?.name || 'Select a project'}</span>
+                </div>
+              </div>
+              {locationCaptures.length > 0
+                ? <SatelliteProjectMap locations={locationCaptures} />
+                : <div className="map-empty"><strong>{project?.name || 'No project selected'}</strong><span>No submitted GPS locations yet</span></div>}
+              {latestMedia.length > 0 && (
+                <div className="latest-media-strip">
+                  <strong>Latest captures</strong>
+                  <div className="latest-media-grid">
+                    {latestMedia.slice(0, 6).map(item => (
+                      <button type="button" key={item.id} className="latest-media-thumb" onClick={() => openWalk(item.sessionId)}>
+                        {item.type === 'photo'
+                          ? <img src={item.url} alt={item.name} />
+                          : <video src={item.url} muted preload="metadata" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             sessionId && captures.length > 0 ? (
               <div className="submitted-media">
