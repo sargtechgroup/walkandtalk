@@ -202,6 +202,7 @@ function authenticate(req, res, next) {
   const userId = verified?.userId
     || (token ? authTokens.get(token) : null)
     || (token ? dataForAuth.users.find(user => (user.activeTokens || []).includes(token))?.id : null)
+    || (token ? dataForAuth.platformAdmins.find(user => (user.activeTokens || []).includes(token))?.id : null)
   if (!userId) return res.status(401).json({ error: 'Please sign in.' })
   const data = readData()
   const user = data.users.find(item => item.id === userId) || data.platformAdmins.find(item => item.id === userId)
@@ -332,6 +333,9 @@ app.post('/api/auth/login', async (req, res) => {
     }
     const token = createAuthToken(platformAdmin.id)
     authTokens.set(token, platformAdmin.id)
+    platformAdmin.activeTokens ||= []
+    platformAdmin.activeTokens.push(token)
+    writeData(data)
     return res.json({
       token,
       user: { id: platformAdmin.id, name: platformAdmin.name, email: maintenanceEmail, role: 'platform_admin', platformRole: 'platform_admin' },
