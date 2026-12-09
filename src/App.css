@@ -41,3 +41,78 @@ button { cursor: pointer; }
 @media(max-width:1050px){.workspace{grid-template-columns:220px minmax(320px,1fr) 420px}.capture-grid{grid-template-columns:repeat(4,minmax(70px,1fr))}}
 @media(max-width:780px){.topbar{height:64px;padding:0 10px}.topbar-actions{gap:5px}.topbar-actions .current-account,.topbar-actions .invite-button,.topbar-actions .add-user-button,.topbar-actions .logout-button{display:none}.brand span{display:none}.notification-button{padding:8px}.projectbar{height:52px;min-height:52px;padding:8px 10px}.projectbar select{min-width:0;max-width:calc(100vw - 110px)}.workspace{height:calc(100svh - 116px);display:block}.sessions{height:170px;min-height:170px;padding:8px 10px;overflow-y:auto}.session-row{height:64px}.capture{height:calc(100% - 170px);min-height:0;padding:0;overflow:hidden}.comments{min-height:0}.capture-grid{grid-template-columns:repeat(3,minmax(70px,1fr))}}
 @media(max-width:780px){.pwa-shell{height:100svh;overflow:hidden}.pwa-shell .topbar{height:56px}.pwa-shell .topbar-actions .current-account,.pwa-shell .topbar-actions .add-user-button,.pwa-shell .topbar-actions .invite-button{display:none}.pwa-shell .workspace{height:calc(100svh - 214px);display:grid;grid-template-columns:1fr;overflow:hidden}.pwa-shell .sessions{height:180px;min-height:180px;padding:8px 12px;border-right:0;border-bottom:1px solid #dfe4ea;overflow-x:hidden;overflow-y:auto;white-space:normal}.pwa-shell .sessions .session-row{display:block;width:100%;height:64px;margin:0 0 6px 0;vertical-align:top}.pwa-shell .sessions .session-item{display:inline-block;width:calc(100% - 58px);max-width:220px;margin:0;vertical-align:top}.pwa-shell .sessions .empty{display:none}.pwa-shell .capture{height:calc(100% - 180px);min-height:0;padding:0;overflow:hidden}.pwa-shell .camera{width:100%;height:calc(100% - 74px);max-height:none;aspect-ratio:auto;border-radius:0}.pwa-shell .controls{height:74px}.pwa-shell .comments{position:static;max-height:240px;overflow:auto;border-left:0;border-top:1px solid #dfe4ea}.pwa-shell .submitted-media{padding:12px}.pwa-shell .video-grid{grid-template-columns:1fr}.pwa-shell .submitted-video{max-width:none}}
+
+/* Mobile PWA: one compact viewport, left items, center selected media/map */
+@media(max-width:780px){
+  html,body,#root{height:100%;overflow:hidden}
+  .pwa-shell{height:100dvh;overflow:hidden}
+  .pwa-shell .topbar{height:58px;padding:0 8px}
+  .pwa-shell .brand{gap:7px}
+  .pwa-shell .brand strong{font-size:15px}
+  .pwa-shell .brand span{display:none}
+  .pwa-shell .brand-mark{width:34px;height:34px;border-radius:9px;font-size:18px}
+  .pwa-shell .topbar-actions{gap:4px}
+  .pwa-shell .topbar-actions .current-account,
+  .pwa-shell .topbar-actions .invite-button,
+  .pwa-shell .topbar-actions .add-user-button,
+  .pwa-shell .topbar-actions .logout-button,
+  .pwa-shell .topbar-actions>.primary{display:none}
+  .pwa-shell .notification-button{width:38px;height:34px;padding:0;font-size:0}
+  .pwa-shell .notification-button:before{content:"";display:block;width:14px;height:14px;margin:auto;border:2px solid #fff;border-top:0;border-radius:2px}
+  .pwa-shell .pwa-mode-button{height:34px;padding:0 8px;font-size:10px}
+  .pwa-shell .projectbar{height:44px;min-height:44px;padding:6px 8px}
+  .pwa-shell .projectbar label{font-size:10px}
+  .pwa-shell .projectbar select{height:32px;min-width:0;width:230px;max-width:calc(100vw - 80px);font-size:11px}
+  .pwa-shell .projectbar .location{display:none}
+  .pwa-shell .workspace{
+    height:calc(100dvh - 102px);
+    display:grid;
+    grid-template-columns:112px minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr);
+    overflow:hidden;
+  }
+  .pwa-shell .sessions{
+    height:100%;
+    min-height:0;
+    padding:6px;
+    border-right:1px solid #dfe4ea;
+    border-bottom:0;
+    overflow-y:auto;
+    overflow-x:hidden;
+  }
+  .pwa-shell .sessions .section-heading{display:grid;grid-template-columns:1fr;gap:4px;margin-bottom:6px}
+  .pwa-shell .sessions .section-heading h2{font-size:12px}
+  .pwa-shell .sessions .section-heading button{width:100%;margin:0;font-size:9px;padding:6px 3px}
+  .pwa-shell .sessions .session-row{display:block;width:100%;height:auto;min-height:54px;margin:0 0 5px}
+  .pwa-shell .sessions .session-item{width:100%;min-height:54px;padding:7px 5px;text-align:left}
+  .pwa-shell .sessions .session-item strong{font-size:10px;line-height:1.2}
+  .pwa-shell .sessions .session-item span{font-size:8px;line-height:1.2}
+  .pwa-shell .sessions .remove-walk{display:none}
+  .pwa-shell .pwa-capture-list{display:grid;grid-template-columns:repeat(2,48px);gap:4px}
+  .pwa-shell .pwa-capture-list h3{grid-column:1/-1;font-size:9px}
+  .pwa-shell .pwa-capture-thumb{width:48px;height:48px;margin:0}
+  .pwa-shell .capture{
+    height:100%;
+    min-height:0;
+    padding:0;
+    overflow:hidden;
+  }
+  .pwa-shell .location-status{height:34px;min-height:34px;padding:4px 6px;font-size:9px}
+  .pwa-shell .location-status button{height:26px;padding:4px 6px;font-size:8px}
+  .pwa-shell .camera{height:calc(100% - 108px);width:100%;aspect-ratio:auto;border-radius:0}
+  .pwa-shell .controls{height:74px}
+  .pwa-shell .comments{display:none}
+  .pwa-shell .comments.open{position:absolute;right:0;bottom:0;width:min(340px,75vw);height:58vh;max-height:58vh;display:block;z-index:30;background:white;border-top:1px solid #dfe4ea;border-left:1px solid #dfe4ea;overflow-y:auto}
+  .pwa-shell .pwa-selected-media{height:100%;width:100%}
+  .pwa-shell .pwa-selected-media img,
+  .pwa-shell .pwa-selected-media video{height:100%;width:100%;object-fit:contain}
+  .pwa-shell .pwa-project-map{height:100%;width:100%;padding:6px}
+  .pwa-shell .pwa-project-map .map-header{margin-bottom:4px}
+  .pwa-shell .pwa-project-map .map-header h2{font-size:12px}
+  .pwa-shell .pwa-project-map .map-header span{font-size:9px}
+  .pwa-shell .pwa-project-map .location-map{width:100%;height:calc(100% - 74px);min-height:0}
+  .pwa-shell .latest-media-strip{height:66px;margin-top:4px}
+  .pwa-shell .latest-media-grid{grid-template-columns:repeat(6,42px)}
+  .pwa-shell .latest-media-thumb{width:42px;height:42px}
+  .modal-backdrop{padding:16px}.modal{width:min(360px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow-y:auto;border-radius:14px;padding:18px}
+}
