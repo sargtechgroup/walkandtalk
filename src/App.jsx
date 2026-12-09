@@ -94,13 +94,40 @@ export default function App() {
     const loadSessions = async () => {
       try {
         const response = await fetch(`/api/projects/${projectId}/walks`)
-        if (response.ok) setSessions(await response.json())
+        if (response.ok) {
+          const loaded = await response.json()
+          setSessions(loaded)
+          if (isInstalledApp) {
+            if (loaded.length > 0) {
+              setSessionId(current => {
+                if (current && loaded.some(item => item.id === current)) return current
+                openWalk(loaded[0].id)
+                return loaded[0].id
+              })
+            } else {
+              const createResponse = await fetch(`/api/projects/${projectId}/walks`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  title: `Walk recorded ${formatRecordedDate(new Date())}`,
+                }),
+              })
+              if (createResponse.ok) {
+                const created = await createResponse.json()
+                setSessions([created])
+                setSessionId(created.id)
+                setCaptures([])
+                setSelectedCapture(null)
+              }
+            }
+          }
+        }
       } catch {
         setError('Could not load walks.')
       }
     }
     loadSessions()
-  }, [projectId])
+  }, [projectId, isInstalledApp])
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach(track => track.stop())
