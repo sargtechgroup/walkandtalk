@@ -240,7 +240,7 @@ export default function App() {
         if (!response.ok) return
         const loaded = await response.json()
         setProjects(loaded)
-        setProjectId(current => current || loaded[0]?.id || '')
+        setProjectId(current => loaded.some(project => project.id === current) ? current : (loaded[0]?.id || ''))
       } catch {
         setError('Could not load projects.')
       }
