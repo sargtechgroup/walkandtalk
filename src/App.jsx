@@ -162,6 +162,7 @@ export default function App() {
   const [comment, setComment] = useState('')
   const [marker, setMarker] = useState(null)
   const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
   const [showProjectModal, setShowProjectModal] = useState(false)
   const [newProject, setNewProject] = useState({ name: '', number: '', location: '' })
   const [installPrompt, setInstallPrompt] = useState(null)
@@ -314,6 +315,7 @@ export default function App() {
 
   useEffect(() => {
     const loadProjects = async () => {
+      setIsLoading(true)
       try {
         const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
         const response = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { headers: authHeaders })
@@ -328,6 +330,8 @@ export default function App() {
         setProjectId(current => loaded.some(project => project.id === current) ? current : (loaded[0]?.id || ''))
       } catch {
         setError('Could not load projects.')
+      } finally {
+        setIsLoading(false)
       }
     }
     loadProjects()
@@ -339,6 +343,7 @@ export default function App() {
       return
     }
     const loadSessions = async () => {
+      setIsLoading(true)
       try {
         const companyId = companyInviteId || authUser?.companyId
         const response = await fetch(`/api/projects/${projectId}/walks${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
@@ -377,6 +382,8 @@ export default function App() {
         }
       } catch {
         setError('Could not load walks.')
+      } finally {
+        setIsLoading(false)
       }
     }
     loadSessions()
@@ -508,7 +515,9 @@ export default function App() {
   }
 
   const openWalk = async walkId => {
+    setIsLoading(true)
     const companyId = companyInviteId || authUser?.companyId
+    try {
     const response = await fetch(`/api/walks/${walkId}${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
     if (response.status === 401) {
       clearAuthSession()
@@ -542,6 +551,11 @@ export default function App() {
           ? { ...session, viewedAt: new Date().toISOString(), viewedBy: 'Web reviewer' }
           : session
       ))
+    }
+    } catch {
+      setError('Could not load this walk.')
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -714,6 +728,8 @@ export default function App() {
 
   const submitAuth = async event => {
     event.preventDefault()
+    setIsLoading(true)
+    try {
     const endpoint = authMode === 'register'
       ? '/api/auth/register-company'
       : authMode === 'join'
@@ -738,6 +754,11 @@ export default function App() {
     setAuthUser(data.user)
     setAuthCompany(data.company)
     setError('')
+    } catch {
+      setError('Could not connect. Check your connection and try again.')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const logout = () => {
@@ -1068,6 +1089,11 @@ export default function App() {
   if (!authToken) {
     return (
       <div className="auth-screen">
+        {isLoading && (
+          <div className="loading-overlay" role="status" aria-label="Loading">
+            <div className="loading-w">W</div>
+          </div>
+        )}
         <div className="auth-orb auth-orb-one" />
         <div className="auth-orb auth-orb-two" />
         <div className="auth-hero">
@@ -1160,6 +1186,11 @@ export default function App() {
 
   return (
     <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'} ${isInstalledApp && pwaView === 'camera' ? 'pwa-camera-active' : ''} ${isInstalledApp && pwaMenuOpen ? 'pwa-menu-open' : ''} ${!isInstalledApp && !sessionId ? 'map-active' : ''}`}>
+      {isLoading && (
+        <div className="loading-overlay" role="status" aria-label="Loading">
+          <div className="loading-w">W</div>
+        </div>
+      )}
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">W</div>
