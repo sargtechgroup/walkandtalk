@@ -606,10 +606,31 @@ export default function App() {
   if (!authToken) {
     return (
       <div className="auth-screen">
+        <div className="auth-orb auth-orb-one" />
+        <div className="auth-orb auth-orb-two" />
+        <div className="auth-hero">
+          <div className="auth-hero-mark">W</div>
+          <div className="auth-hero-copy">
+            <span>Walk. Capture. Review.</span>
+            <h1>Bring the field back to your team.</h1>
+            <p>Photos, videos, GPS locations, and marked comments in one beautiful work-site timeline.</p>
+          </div>
+          <div className="auth-feature-row">
+            <span>GPS locations</span>
+            <span>Photo timeline</span>
+            <span>Video captures</span>
+          </div>
+        </div>
         <form className="auth-card" onSubmit={submitAuth}>
-          <div className="auth-logo">W</div>
-          <h1>WalkAndTalk</h1>
-          <p>
+          <div className="auth-card-brand">
+            <div className="auth-logo">W</div>
+            <div>
+              <strong>WalkAndTalk</strong>
+              <span>{authMode === 'join' ? companyInviteName || 'Company invite' : 'Secure company access'}</span>
+            </div>
+          </div>
+          <h2>{authMode === 'register' ? 'Create your company' : authMode === 'join' ? 'Join the team' : 'Welcome back'}</h2>
+          <p className="auth-subtitle">
             {authMode === 'register'
               ? 'Create your company and admin account.'
               : authMode === 'join'
