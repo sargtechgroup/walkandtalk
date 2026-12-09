@@ -89,7 +89,10 @@ function getBearerToken(req) {
 
 function authenticate(req, res, next) {
   const token = getBearerToken(req)
-  const userId = token ? authTokens.get(token) : null
+  const dataForAuth = readData()
+  const userId = token
+    ? (authTokens.get(token) || dataForAuth.users.find(user => (user.activeTokens || []).includes(token))?.id)
+    : null
   if (!userId) return res.status(401).json({ error: 'Please sign in.' })
   const data = readData()
   const user = data.users.find(item => item.id === userId)
@@ -132,6 +135,47 @@ app.post('/api/auth/register-company', async (req, res) => {
   writeData(data)
   const token = crypto.randomBytes(32).toString('hex')
   authTokens.set(token, user.id)
+  user.activeTokens = [token]
+  writeData(data)
+  res.status(201).json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId }, company })
+})
+
+app.get('/api/auth/invite/:companyId', (req, res) => {
+  const data = readData()
+  const company = data.companies.find(item => item.id === req.params.companyId)
+  if (!company) return res.status(404).json({ error: 'Invite link is invalid or expired.' })
+  res.json({ company: { id: company.id, name: company.name } })
+})
+
+app.post('/api/auth/join-company', async (req, res) => {
+  const data = readData()
+  const companyId = String(req.body.companyId || '')
+  const company = data.companies.find(item => item.id === companyId)
+  if (!company) return res.status(404).json({ error: 'Invite link is invalid or expired.' })
+  const name = String(req.body.name || '').trim()
+  const email = String(req.body.email || '').trim().toLowerCase()
+  const password = String(req.body.password || '')
+  if (!name || !email || password.length < 8) {
+    return res.status(400).json({ error: 'Name, email, and an 8-character password are required.' })
+  }
+  if (data.users.some(user => user.email === email)) {
+    return res.status(409).json({ error: 'That email is already registered.' })
+  }
+  const user = {
+    id: crypto.randomUUID(),
+    companyId: company.id,
+    name,
+    email,
+    passwordHash: await bcrypt.hash(password, 12),
+    role: 'member',
+    createdAt: new Date().toISOString(),
+  }
+  data.users.push(user)
+  writeData(data)
+  const token = crypto.randomBytes(32).toString('hex')
+  authTokens.set(token, user.id)
+  user.activeTokens = [token]
+  writeData(data)
   res.status(201).json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId }, company })
 })
 
@@ -146,6 +190,9 @@ app.post('/api/auth/login', async (req, res) => {
   const company = data.companies.find(item => item.id === user.companyId)
   const token = crypto.randomBytes(32).toString('hex')
   authTokens.set(token, user.id)
+  user.activeTokens ||= []
+  user.activeTokens.push(token)
+  writeData(data)
   res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId }, company })
 })
 

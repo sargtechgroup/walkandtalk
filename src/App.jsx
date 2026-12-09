@@ -129,6 +129,8 @@ export default function App() {
   })
   const [authMode, setAuthMode] = useState('login')
   const [authForm, setAuthForm] = useState({ companyName: '', name: '', email: '', password: '' })
+  const [companyInviteId, setCompanyInviteId] = useState(() => new URLSearchParams(window.location.search).get('company') || '')
+  const [companyInviteName, setCompanyInviteName] = useState('')
   const [showUserModal, setShowUserModal] = useState(false)
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'member' })
   const [isInstalledApp, setIsInstalledApp] = useState(() =>
@@ -137,6 +139,14 @@ export default function App() {
     window.navigator.standalone === true
   )
   const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {}
+  useEffect(() => {
+    if (!companyInviteId) return
+    setAuthMode('join')
+    fetch(`/api/auth/invite/${encodeURIComponent(companyInviteId)}`)
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('Invite is invalid')))
+      .then(data => setCompanyInviteName(data.company.name))
+      .catch(err => setError(err.message))
+  }, [companyInviteId])
 
   const project = projects.find(item => item.id === projectId)
   const videoCaptures = captures.filter(item => item.type === 'video')
@@ -467,11 +477,17 @@ export default function App() {
 
   const submitAuth = async event => {
     event.preventDefault()
-    const isRegister = authMode === 'register'
-    const response = await fetch(isRegister ? '/api/auth/register-company' : '/api/auth/login', {
+    const endpoint = authMode === 'register'
+      ? '/api/auth/register-company'
+      : authMode === 'join'
+        ? '/api/auth/join-company'
+        : '/api/auth/login'
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify(authForm),
+      body: JSON.stringify(authMode === 'join'
+        ? { ...authForm, companyId: companyInviteId }
+        : authForm),
     })
     const data = await response.json()
     if (!response.ok) {
@@ -526,7 +542,13 @@ export default function App() {
       }),
     })
     if (!response.ok) {
-      setError((await response.json()).error || 'Could not add comment.')
+      const data = await response.json()
+      if (response.status === 401) {
+        logout()
+        setError('Please sign in again.')
+        return
+      }
+      setError(data.error || 'Could not add comment.')
       return
     }
     setComment('')
@@ -540,23 +562,33 @@ export default function App() {
         <form className="auth-card" onSubmit={submitAuth}>
           <div className="auth-logo">W</div>
           <h1>WalkAndTalk</h1>
-          <p>{authMode === 'register' ? 'Create your company and admin account.' : 'Sign in to your company.'}</p>
+          <p>
+            {authMode === 'register'
+              ? 'Create your company and admin account.'
+              : authMode === 'join'
+                ? `Join ${companyInviteName || 'your company'}`
+                : 'Sign in to your company.'}
+          </p>
           {authMode === 'register' && (
             <label>Company name<input required value={authForm.companyName} onChange={event => setAuthForm({ ...authForm, companyName: event.target.value })} /></label>
           )}
-          {authMode === 'register' && (
+          {(authMode === 'register' || authMode === 'join') && (
             <label>Your name<input required value={authForm.name} onChange={event => setAuthForm({ ...authForm, name: event.target.value })} /></label>
           )}
           <label>Email<input required type="email" value={authForm.email} onChange={event => setAuthForm({ ...authForm, email: event.target.value })} /></label>
           <label>Password<input required type="password" minLength={8} value={authForm.password} onChange={event => setAuthForm({ ...authForm, password: event.target.value })} /></label>
           {error && <div className="auth-error">{error}</div>}
-          <button className="primary auth-submit" type="submit">{authMode === 'register' ? 'Create company' : 'Sign in'}</button>
-          <button type="button" className="auth-switch" onClick={() => {
-            setAuthMode(current => current === 'login' ? 'register' : 'login')
-            setError('')
-          }}>
-            {authMode === 'register' ? 'Already have an account? Sign in' : 'New company? Create an account'}
+          <button className="primary auth-submit" type="submit">
+            {authMode === 'register' ? 'Create company' : authMode === 'join' ? 'Join company' : 'Sign in'}
           </button>
+          {authMode !== 'join' && (
+            <button type="button" className="auth-switch" onClick={() => {
+              setAuthMode(current => current === 'login' ? 'register' : 'login')
+              setError('')
+            }}>
+              {authMode === 'register' ? 'Already have an account? Sign in' : 'New company? Create an account'}
+            </button>
+          )}
         </form>
       </div>
     )
@@ -577,6 +609,23 @@ export default function App() {
             <strong>{authCompany?.name || 'Company'}</strong>
             <span>{authUser?.name || authUser?.email}</span>
           </div>
+          {authUser?.role === 'admin' && authUser?.companyId && (
+            <button
+              type="button"
+              className="invite-button"
+              onClick={async () => {
+                const inviteUrl = `${window.location.origin}/?company=${encodeURIComponent(authUser.companyId)}`
+                try {
+                  await navigator.clipboard.writeText(inviteUrl)
+                  setError('')
+                } catch {
+                  window.prompt('Copy this company invite link:', inviteUrl)
+                }
+              }}
+            >
+              Copy invite link
+            </button>
+          )}
           <button
             type="button"
             className={`notification-button ${notifications.length > 0 ? 'unread' : ''}`}
