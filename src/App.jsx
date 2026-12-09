@@ -159,6 +159,14 @@ export default function App() {
   )
   const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {}
   useEffect(() => {
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    if (!activeCompanyId) return
+    setCompanyInviteId(activeCompanyId)
+    const url = new URL(window.location.href)
+    url.searchParams.set('company', activeCompanyId)
+    window.history.replaceState({}, '', `${url.pathname}?${url.searchParams.toString()}${url.hash}`)
+  }, [authUser?.companyId, authCompany?.id])
+  useEffect(() => {
     if (!companyInviteId) return
     setAuthMode('join')
     fetch(`/api/auth/invite/${encodeURIComponent(companyInviteId)}`)
@@ -210,7 +218,8 @@ export default function App() {
   useEffect(() => {
     const loadProjects = async () => {
       try {
-        const response = await fetch('/api/projects', { headers: authHeaders })
+        const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+        const response = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { headers: authHeaders })
         if (response.status === 401) {
           setError('Session expired. Please sign in again.')
           return
@@ -366,7 +375,8 @@ export default function App() {
   const createProject = async event => {
     event.preventDefault()
     if (!newProject.name.trim()) return
-    const response = await fetch('/api/projects', {
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const response = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
       method: 'POST',
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify(newProject),
@@ -405,7 +415,8 @@ export default function App() {
     if (isInstalledApp) setPwaView('captures')
     setShowCommentDrawer(true)
     if (!isInstalledApp) {
-      await fetch(`/api/walks/${walkId}/viewed`, {
+      const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+      await fetch(`/api/walks/${walkId}/viewed${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ viewer: 'Web reviewer' }),
@@ -420,7 +431,8 @@ export default function App() {
 
   const deleteWalk = async walkId => {
     if (!window.confirm('Remove this walk and all of its photos, videos, and comments?')) return
-    const response = await fetch(`/api/walks/${walkId}`, { method: 'DELETE', headers: authHeaders })
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const response = await fetch(`/api/walks/${walkId}${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { method: 'DELETE', headers: authHeaders })
     if (!response.ok) {
       setError((await response.json()).error || 'Could not remove walk.')
       return
@@ -436,7 +448,8 @@ export default function App() {
       setError('Select or add a project first.')
       return
     }
-    const response = await fetch(`/api/projects/${project.id}/walks`, {
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const response = await fetch(`/api/projects/${project.id}/walks${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
       method: 'POST',
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -472,7 +485,8 @@ export default function App() {
     } else {
       setLocationStatus('Location permission denied or unavailable')
     }
-    const response = await fetch(`/api/walks/${sessionId}/media`, {
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const response = await fetch(`/api/walks/${sessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
       method: 'POST',
       headers: authHeaders,
       body: form,
@@ -579,7 +593,8 @@ export default function App() {
   const addComment = async event => {
     event.preventDefault()
     if (!selectedCapture || !comment.trim()) return
-    const response = await fetch(`/api/walks/${sessionId}/media/${selectedCapture.id}/comments`, {
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const response = await fetch(`/api/walks/${sessionId}/media/${selectedCapture.id}/comments${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -730,7 +745,8 @@ export default function App() {
                 type="button"
                 key={notification.id}
                 onClick={async () => {
-                  await fetch(`/api/notifications/${notification.id}/seen`, { method: 'POST', headers: authHeaders })
+                  const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+                  await fetch(`/api/notifications/${notification.id}/seen${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { method: 'POST', headers: authHeaders })
                   setNotifications(current => current.filter(item => item.id !== notification.id))
                   openWalk(notification.walkId)
                   setShowNotifications(false)

@@ -150,6 +150,12 @@ function authenticate(req, res, next) {
 
 function getRequestCompanyId(req, data) {
   const queryCompanyId = req.query.companyId || req.query.company
+  if (req.user?.companyId) {
+    if (queryCompanyId && String(queryCompanyId) !== req.user.companyId) {
+      return req.user.companyId
+    }
+    return req.user.companyId
+  }
   if (queryCompanyId) {
     const company = data.companies.find(item => item.id === String(queryCompanyId))
     if (company) return company.id
@@ -293,7 +299,7 @@ app.post('/api/projects', (req, res) => {
   }
   const project = {
     id: String(Date.now()),
-    companyId: req.user.companyId,
+    companyId,
     name: req.body.name.trim(),
     number: String(req.body.number || '').trim(),
     location: String(req.body.location || '').trim(),
