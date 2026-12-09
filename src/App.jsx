@@ -194,6 +194,10 @@ export default function App() {
     const loadProjects = async () => {
       try {
         const response = await fetch('/api/projects', { headers: authHeaders })
+        if (response.status === 401) {
+          logout()
+          return
+        }
         if (!response.ok) return
         const loaded = await response.json()
         setProjects(loaded)
@@ -213,6 +217,10 @@ export default function App() {
     const loadSessions = async () => {
       try {
         const response = await fetch(`/api/projects/${projectId}/walks`, { headers: authHeaders })
+        if (response.status === 401) {
+          logout()
+          return
+        }
         if (response.ok) {
           const loaded = await response.json()
           setSessions(loaded)
@@ -253,6 +261,10 @@ export default function App() {
     const loadNotifications = async () => {
       try {
         const response = await fetch(`/api/projects/${projectId}/notifications`, { headers: authHeaders })
+        if (response.status === 401) {
+          logout()
+          return
+        }
         if (response.ok) setNotifications(await response.json())
       } catch {
         // Notification polling will retry on the next interval.
@@ -353,6 +365,10 @@ export default function App() {
 
   const openWalk = async walkId => {
     const response = await fetch(`/api/walks/${walkId}`, { headers: authHeaders })
+    if (response.status === 401) {
+      logout()
+      return
+    }
     if (!response.ok) return
     const data = await response.json()
     setSessionId(walkId)

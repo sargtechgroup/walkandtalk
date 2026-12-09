@@ -81,6 +81,52 @@ const upload = multer({
 
 const authTokens = new Map()
 
+const authSecret = process.env.WALK_AUTH_SECRET || 'walk-and-talk-local-development-secret'
+
+function base64UrlEncode(value) {
+  return Buffer.from(value).toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+}
+
+function base64UrlDecode(value) {
+  return Buffer.from(
+    value.replace(/-/g, '+').replace(/_/g, '/'),
+    'base64'
+  ).toString('utf8')
+}
+
+function createAuthToken(userId) {
+  const payload = base64UrlEncode(JSON.stringify({
+    userId,
+    exp: Date.now() + (30 * 24 * 60 * 60 * 1000),
+  }))
+  const signature = crypto.createHmac('sha256', authSecret).update(payload).digest('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+  return `${payload}.${signature}`
+}
+
+function verifyAuthToken(token) {
+  const parts = String(token || '').split('.')
+  if (parts.length !== 2) return null
+  const signature = crypto.createHmac('sha256', authSecret).update(parts[0]).digest('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+  if (signature.length !== parts[1].length) return null
+  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(parts[1]))) return null
+  try {
+    const payload = JSON.parse(base64UrlDecode(parts[0]))
+    if (!payload.userId || !payload.exp || payload.exp < Date.now()) return null
+    return payload
+  } catch {
+    return null
+  }
+}
+
 function getBearerToken(req) {
   const value = req.headers.authorization
   if (!value?.startsWith('Bearer ')) return null
@@ -90,9 +136,10 @@ function getBearerToken(req) {
 function authenticate(req, res, next) {
   const token = getBearerToken(req)
   const dataForAuth = readData()
-  const userId = token
-    ? (authTokens.get(token) || dataForAuth.users.find(user => (user.activeTokens || []).includes(token))?.id)
-    : null
+  const verified = verifyAuthToken(token)
+  const userId = verified?.userId
+    || (token ? authTokens.get(token) : null)
+    || (token ? dataForAuth.users.find(user => (user.activeTokens || []).includes(token))?.id : null)
   if (!userId) return res.status(401).json({ error: 'Please sign in.' })
   const data = readData()
   const user = data.users.find(item => item.id === userId)
@@ -133,7 +180,7 @@ app.post('/api/auth/register-company', async (req, res) => {
   data.companies.push(company)
   data.users.push(user)
   writeData(data)
-  const token = crypto.randomBytes(32).toString('hex')
+  const token = createAuthToken(user.id)
   authTokens.set(token, user.id)
   user.activeTokens = [token]
   writeData(data)
@@ -172,7 +219,7 @@ app.post('/api/auth/join-company', async (req, res) => {
   }
   data.users.push(user)
   writeData(data)
-  const token = crypto.randomBytes(32).toString('hex')
+  const token = createAuthToken(user.id)
   authTokens.set(token, user.id)
   user.activeTokens = [token]
   writeData(data)
@@ -188,7 +235,7 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(401).json({ error: 'Invalid email or password.' })
   }
   const company = data.companies.find(item => item.id === user.companyId)
-  const token = crypto.randomBytes(32).toString('hex')
+  const token = createAuthToken(user.id)
   authTokens.set(token, user.id)
   user.activeTokens ||= []
   user.activeTokens.push(token)
