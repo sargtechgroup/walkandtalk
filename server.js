@@ -47,7 +47,7 @@ function readData() {
   data.platformAdmins ||= []
   data.maintenancePlans ||= []
   if (data.platformAdmins.length > 0) {
-    const configuredAdminEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || '').trim().toLower().toLowerCase()
+    const configuredAdminEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase()
     const configuredAdminPassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD
     const platformAdmin = data.platformAdmins[0]
     if (configuredAdminEmail) platformAdmin.email = configuredAdminEmail
