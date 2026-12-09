@@ -377,7 +377,18 @@ app.get('/api/walks/:walkId', (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === companyId)
-  if (!session) return res.status(404).json({ error: 'Walk not found.' })
+  if (!session) {
+    return res.json({
+      session: {
+        id: req.params.walkId,
+        companyId,
+        title: 'Unavailable walk',
+        createdAt: new Date().toISOString(),
+        unavailable: true,
+      },
+      media: [],
+    })
+  }
   const media = data.media
     .filter(item => item.sessionId === session.id)
     .map(item => ({
