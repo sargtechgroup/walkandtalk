@@ -844,9 +844,18 @@ export default function App() {
           ) : isInstalledApp && pwaView === 'captures' ? (
             <div className="pwa-selected-media">
               {selectedCapture ? (
-                selectedCapture.type === 'photo'
-                  ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
-                  : <video src={selectedCapture.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
+                <>
+                  <div className="pwa-selected-toolbar">
+                    <strong>{selectedCapture.name}</strong>
+                    <button type="button" onClick={event => {
+                      const element = event.currentTarget.closest('.pwa-selected-media')?.querySelector('img,video')
+                      enterFullscreen(element)
+                    }}>Full screen</button>
+                  </div>
+                  {selectedCapture.type === 'photo'
+                    ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
+                    : <video src={selectedCapture.url} controls preload="metadata" />}
+                </>
               ) : (
                 <div className="empty-comment">Select a capture from the left menu.</div>
               )}
@@ -879,7 +888,7 @@ export default function App() {
             </div>
           ) : (
             sessionId && captures.length > 0 ? (
-              <div className="submitted-media">
+              <div className="submitted-media timeline-view">
                 {videoCaptures.length > 0 && (
                   <div className="media-group">
                     <h2>Videos</h2>
