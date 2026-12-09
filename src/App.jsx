@@ -748,7 +748,12 @@ export default function App() {
                         <option value="planned">Planned</option>
                       </select>
                     </div>
-                    <div className="maintenance-progress"><span>{plan.progress}% complete</span></div>
+                    <div className="maintenance-progress">
+                      <div className="maintenance-progress-track">
+                        <div className="maintenance-progress-fill" style={{ width: `${plan.progress}%` }} />
+                      </div>
+                      <span>{plan.progress}% complete</span>
+                    </div>
                     <ul>
                       {plan.features.map(feature => {
                         const checked = completedFeatures.includes(feature)
@@ -1330,7 +1335,12 @@ export default function App() {
                       <option value="planned">Planned</option>
                     </select>
                   </div>
-                  <div className="maintenance-progress"><span>{plan.progress}% complete</span></div>
+                  <div className="maintenance-progress">
+                    <div className="maintenance-progress-track">
+                      <div className="maintenance-progress-fill" style={{ width: `${plan.progress}%` }} />
+                    </div>
+                    <span>{plan.progress}% complete</span>
+                  </div>
                   <ul>
                     {plan.features.map(feature => {
                       const completedFeatures = plan.completedFeatures || []
