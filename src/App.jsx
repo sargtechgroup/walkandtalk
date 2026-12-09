@@ -1113,7 +1113,6 @@ export default function App() {
               Copy invite link
             </button>
           )}
-          <button type="button" className="feature-hub-button" onClick={() => setShowFeatureHub(true)}>Features</button>
           {sessionId && <button type="button" className="report-button" onClick={generateWalkReport}>Report</button>}
           <button
             type="button"
@@ -1174,6 +1173,23 @@ export default function App() {
       {error && <div className="error">{error}</div>}
 
       <main className="workspace">
+        <aside className="feature-sidebar">
+          <div className="feature-sidebar-heading">
+            <span>Field tools</span>
+            <strong>Features</strong>
+          </div>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>R</span>Job reports</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>C</span>Checklists</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>V</span>Voice proposals</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>T</span>Crew tasks</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>W</span>Workflow templates</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>A</span>Client access</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>M</span>Measurements</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>S</span>Agreements</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>L</span>Translation</button>
+          <button type="button" onClick={() => setShowFeatureHub(true)}><span>O</span>Offline sync</button>
+        </aside>
+
         <aside className="sessions">
           <div className="section-heading">
             <h2>Walks</h2>
