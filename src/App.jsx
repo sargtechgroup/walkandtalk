@@ -28,6 +28,8 @@ export default function App() {
   )
 
   const project = projects.find(item => item.id === projectId)
+  const videoCaptures = captures.filter(item => item.type === 'video')
+  const photoCaptures = captures.filter(item => item.type === 'photo')
 
   useEffect(() => {
     const loadProjects = async () => {
@@ -306,39 +308,99 @@ export default function App() {
               {captures.length > 0 && (
                 <div className="captures">
                   <h2>Captured media</h2>
-                  <div className="capture-grid">
-                    {captures.map(item => (
-                      <button
-                        key={item.id}
-                        className={`capture-thumb ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                        onClick={() => { setSelectedCapture(item); setMarker(null) }}
-                      >
-                        {item.type === 'photo'
-                          ? <img src={item.url} alt={item.name} />
-                          : <video src={item.url} muted />}
-                        <span>{item.type === 'photo' ? 'Photo' : 'Video'} · {item.comments.length}</span>
-                      </button>
-                    ))}
-                  </div>
+                  {videoCaptures.length > 0 && (
+                    <div className="media-group">
+                      <h3>Videos</h3>
+                      <div className="video-grid">
+                        {videoCaptures.map(item => (
+                          <button
+                            key={item.id}
+                            className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                            onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                          >
+                            <video src={item.url} controls preload="metadata" />
+                            <span>{item.name} · {item.comments?.length || 0}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {photoCaptures.length > 0 && (
+                    <div className="media-group">
+                      <h3>Photos</h3>
+                      <div className="photo-grid">
+                        {photoCaptures.map(item => (
+                          <button
+                            key={item.id}
+                            className={`submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                            onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                          >
+                            <img src={item.url} alt={item.name} />
+                            <span>{item.name} · {item.comments?.length || 0}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </>
           ) : (
-            <div className="install-view">
-              <div className="install-icon">W</div>
-              <h2>Download WalkAndTalk</h2>
-              <p>Use the installed app on iPhone, iPad, or Android to capture photos and videos and add marked comments.</p>
-              {installPrompt ? (
-                <button className="primary install-button" onClick={installApp}>Install app</button>
-              ) : (
-                <div className="install-instructions">
-                  <strong>iPhone / iPad</strong>
-                  <span>Open in Safari, tap Share, then Add to Home Screen.</span>
-                  <strong>Android</strong>
-                  <span>Open in Chrome, tap Menu, then Install app.</span>
-                </div>
-              )}
-            </div>
+            sessionId && captures.length > 0 ? (
+              <div className="submitted-media">
+                {videoCaptures.length > 0 && (
+                  <div className="media-group">
+                    <h2>Videos</h2>
+                    <div className="video-grid">
+                      {videoCaptures.map(item => (
+                        <button
+                          key={item.id}
+                          className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                          onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                        >
+                          <video src={item.url} controls preload="metadata" />
+                          <span>{item.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {photoCaptures.length > 0 && (
+                  <div className="media-group">
+                    <h2>Photos</h2>
+                    <div className="photo-grid">
+                      {photoCaptures.map(item => (
+                        <button
+                          key={item.id}
+                          className={`submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                          onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                        >
+                          <img src={item.url} alt={item.name} />
+                          <span>{item.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="install-view">
+                <div className="install-icon">W</div>
+                <h2>Download WalkAndTalk</h2>
+                <p>Use the installed app on iPhone, iPad, or Android to capture photos and videos and add marked comments.</p>
+                {installPrompt ? (
+                  <button className="primary install-button" onClick={installApp}>Install app</button>
+                ) : (
+                  <div className="install-instructions">
+                    <strong>iPhone / iPad</strong>
+                    <span>Open in Safari, tap Share, then Add to Home Screen.</span>
+                    <strong>Android</strong>
+                    <span>Open in Chrome, tap Menu, then Install app.</span>
+                  </div>
+                )}
+              </div>
+            )
           )}
         </section>
 
