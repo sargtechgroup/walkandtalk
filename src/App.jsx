@@ -114,7 +114,16 @@ export default function App() {
   const [showNotifications, setShowNotifications] = useState(false)
   const [showCommentDrawer, setShowCommentDrawer] = useState(true)
   const [pwaView, setPwaView] = useState('map')
-  const [authToken, setAuthToken] = useState(() => localStorage.getItem('walk-token') || '')
+  const [authToken, setAuthToken] = useState(() => {
+    const savedToken = localStorage.getItem('walk-token') || ''
+    if (!savedToken.includes('.')) {
+      localStorage.removeItem('walk-token')
+      localStorage.removeItem('walk-user')
+      localStorage.removeItem('walk-company')
+      return ''
+    }
+    return savedToken
+  })
   const [authUser, setAuthUser] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('walk-user')) || null
