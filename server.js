@@ -227,6 +227,13 @@ function getRequestCompanyId(req, data) {
 app.use(express.json({ limit: '2mb' }))
 app.use('/uploads', express.static(uploadDir))
 
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    dataMode: dataFile === seedDataFile ? 'seed-local' : 'persistent',
+  })
+})
+
 app.post('/api/auth/register-company', async (req, res) => {
   const data = readData()
   const companyName = String(req.body.companyName || '').trim()
