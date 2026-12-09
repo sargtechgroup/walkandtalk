@@ -112,6 +112,7 @@ export default function App() {
   const [locationStatus, setLocationStatus] = useState('GPS location will be recorded with each capture')
   const [notifications, setNotifications] = useState([])
   const [showNotifications, setShowNotifications] = useState(false)
+  const [showCommentDrawer, setShowCommentDrawer] = useState(true)
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('walk-token') || '')
   const [authUser, setAuthUser] = useState(() => {
     try {
@@ -356,6 +357,7 @@ export default function App() {
     setSessionId(walkId)
     setCaptures(data.media || [])
     setSelectedCapture((data.media || [])[0] || null)
+    setShowCommentDrawer(true)
     if (!isInstalledApp) {
       await fetch(`/api/walks/${walkId}/viewed`, {
         method: 'POST',
@@ -684,6 +686,9 @@ export default function App() {
         <aside className="sessions">
           <div className="section-heading">
             <h2>Walks</h2>
+            {selectedCapture && (
+              <button type="button" onClick={() => setShowCommentDrawer(true)}>Comments</button>
+            )}
             <button onClick={createSession} disabled={!project}>+ New walk</button>
           </div>
           {sessions.map(item => (
@@ -746,7 +751,7 @@ export default function App() {
                           <div
                             key={item.id}
                             className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                            onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                            onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                           >
                             <video src={item.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
                             <button type="button" className="video-fullscreen" onClick={event => {
@@ -768,7 +773,7 @@ export default function App() {
                           <button
                             key={item.id}
                             className={`submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                            onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                            onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                           >
                             <img src={item.url} alt={item.name} />
                             <span>{item.name} · {item.comments?.length || 0}</span>
@@ -792,7 +797,7 @@ export default function App() {
                         <div
                           key={item.id}
                           className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                          onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                          onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                         >
                           <video src={item.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
                           <button type="button" className="video-fullscreen" onClick={event => {
@@ -815,7 +820,7 @@ export default function App() {
                         <button
                           key={item.id}
                           className={`submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                          onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                          onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                         >
                           <img src={item.url} alt={item.name} />
                           <span>{item.name}</span>
@@ -891,10 +896,13 @@ export default function App() {
           )}
         </section>
 
-        <aside className="comments">
+        <aside className={`comments ${showCommentDrawer ? 'open' : 'closed'}`}>
           {selectedCapture ? (
             <>
-              <h2>Mark and comment</h2>
+              <div className="comment-heading">
+                <h2>Mark and comment</h2>
+                <button type="button" onClick={() => setShowCommentDrawer(false)}>Close</button>
+              </div>
               <div className="media-preview">
                 {selectedCapture.type === 'photo'
                   ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
