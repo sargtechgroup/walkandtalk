@@ -645,6 +645,28 @@ app.patch('/api/feature-data', authenticate, (req, res) => {
   res.json(response)
 })
 
+app.get('/api/client-access/:token', (req, res) => {
+  const data = readData()
+  const access = data.clientAccess.find(item => item.id === req.params.token && item.live)
+  if (!access) return res.status(404).json({ error: 'Client access link is invalid or inactive.' })
+  const project = data.projects.find(item => item.id === access.projectId && item.companyId === access.companyId)
+  if (!project) return res.status(404).json({ error: 'Project not found.' })
+  const sessions = data.sessions
+    .filter(session => session.projectId === project.id && session.companyId === access.companyId)
+    .map(session => {
+      const media = data.media
+        .filter(item => item.sessionId === session.id)
+        .map(item => ({ id: item.id, name: item.name, type: item.type, url: item.url, capturedAt: item.capturedAt || item.createdAt }))
+      return {
+        id: session.id,
+        title: session.title,
+        latestUpdate: session.latestUpdate || null,
+        media,
+      }
+    })
+  res.json({ project, sessions })
+})
+
 app.delete('/api/walks/:walkId', authenticate, (req, res) => {
   const data = readData()
   if (req.user.role === 'platform_admin') {

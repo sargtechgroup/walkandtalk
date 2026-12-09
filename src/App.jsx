@@ -220,6 +220,9 @@ export default function App() {
   const [measurements, setMeasurements] = useState([])
   const [translations, setTranslations] = useState([])
   const [featureDraft, setFeatureDraft] = useState({ task: '', template: '', client: '', agreement: '', measurement: '', translation: '' })
+  const [translationLanguage, setTranslationLanguage] = useState('English')
+  const [clientAccessToken] = useState(() => new URLSearchParams(window.location.search).get('client') || '')
+  const [clientAccessData, setClientAccessData] = useState(null)
   const [offlineQueue, setOfflineQueue] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('walk-offline-queue') || '[]')
@@ -769,6 +772,14 @@ export default function App() {
   }, [authToken, authUser?.companyId, authCompany?.id, companyInviteId])
 
   useEffect(() => {
+    if (!clientAccessToken) return
+    fetch(`/api/client-access/${encodeURIComponent(clientAccessToken)}`)
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('Client access link is invalid or inactive')))
+      .then(setClientAccessData)
+      .catch(err => setError(err.message))
+  }, [clientAccessToken])
+
+  useEffect(() => {
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
     window.addEventListener('online', handleOnline)
@@ -794,24 +805,20 @@ export default function App() {
       return
     }
     const reportDate = new Date().toLocaleString()
-    const lines = [
-      'WalkAndTalk Job Report',
-      `Project: ${project?.name || 'Unknown project'}`,
-      `Project number: ${project?.number || 'N/A'}`,
-      `Location: ${project?.location || 'N/A'}`,
-      `Generated: ${reportDate}`,
-      '',
-      'Captures:',
-      ...captures.map((item, index) => {
-        const comments = (item.comments || []).map(comment => `  - ${comment.text}`).join('\n')
-        return `${index + 1}. ${item.type.toUpperCase()} - ${item.name}\n  ${formatLocation(item)}\n${comments}`
-      }),
-    ]
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
+    const escaped = value => String(value)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+    const captureRows = captures.map((item, index) => {
+      const comments = (item.comments || []).map(comment => `<li>${escaped(comment.text)}</li>`).join('')
+      return `<article><h3>${index + 1}. ${escaped(item.type)} — ${escaped(item.name)}</h3><p>${escaped(formatLocation(item))}</p>${comments ? `<ul>${comments}</ul>` : ''}</article>`
+    }).join('')
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>WalkAndTalk Job Report</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:40px}h1{margin-bottom:4px}.meta{color:#64748b;border-bottom:1px solid #dfe4ea;padding-bottom:16px}article{border-bottom:1px solid #edf1f6;padding:12px 0}li{margin:6px 0}@media print{body{margin:18px}}</style></head><body><h1>WalkAndTalk Job Report</h1><div class="meta"><strong>${escaped(project?.name || 'Unknown project')}</strong><br>${escaped(project?.number || 'No project number')} · ${escaped(project?.location || 'No location')}<br>Generated ${escaped(reportDate)}</div>${captureRows || '<p>No captures in this walk.</p>'}</body></html>`
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `Walk-${sessionId}-report.txt`
+    link.download = `Walk-${sessionId}-report.html`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -861,6 +868,40 @@ export default function App() {
     setComment('')
     setMarker(null)
     await openWalk(sessionId)
+  }
+
+  if (clientAccessToken) {
+    return (
+      <div className="client-access-screen">
+        <header className="client-access-header">
+          <div className="auth-hero-mark">W</div>
+          <div><span>Client project access</span><strong>{clientAccessData?.project?.name || 'Loading live project…'}</strong></div>
+        </header>
+        {error && <div className="client-access-error">{error}</div>}
+        {clientAccessData && (
+          <main className="client-access-main">
+            <div className="client-access-meta">
+              <strong>{clientAccessData.project.name}</strong>
+              <span>{clientAccessData.project.number || 'No project number'} · {clientAccessData.project.location || 'No location'}</span>
+            </div>
+            <div className="client-access-walks">
+              {clientAccessData.sessions.map(session => (
+                <article key={session.id}>
+                  <h2>{session.title}</h2>
+                  {session.latestUpdate && <p>Last update {formatRecordedDate(session.latestUpdate)}</p>}
+                  <div className="client-access-media">
+                    {session.media.map(media => media.type === 'photo'
+                      ? <img key={media.id} src={media.url} alt={media.name} />
+                      : <video key={media.id} src={media.url} controls />)}
+                  </div>
+                </article>
+              ))}
+              {clientAccessData.sessions.length === 0 && <p>No project updates have been shared yet.</p>}
+            </div>
+          </main>
+        )}
+      </div>
+    )
   }
 
   if (authToken && authUser?.platformRole === 'platform_admin') {
@@ -1612,15 +1653,29 @@ export default function App() {
                 <form className="feature-inline-form" onSubmit={async event => {
                   event.preventDefault()
                   if (!featureDraft.template.trim()) return
-                  const next = [...featureTemplates, { id: String(Date.now()), name: featureDraft.template.trim(), items: [] }]
+                  const parts = featureDraft.template.split('|').map(value => value.trim()).filter(Boolean)
+                  const next = [...featureTemplates, {
+                    id: String(Date.now()),
+                    name: parts[0] || 'Workflow template',
+                    items: parts.slice(1),
+                  }]
                   setFeatureTemplates(next)
                   setFeatureDraft(current => ({ ...current, template: '' }))
                   await saveFeatureData({ templates: next })
                 }}>
-                  <input value={featureDraft.template} onChange={event => setFeatureDraft({ ...featureDraft, template: event.target.value })} placeholder="Template name…" />
+                  <input value={featureDraft.template} onChange={event => setFeatureDraft({ ...featureDraft, template: event.target.value })} placeholder="Name | item | item…" />
                   <button type="submit">Save</button>
                 </form>
-                {featureTemplates.map(template => <div className="feature-list-row" key={template.id}>{template.name}</div>)}
+                {featureTemplates.map(template => (
+                  <div className="feature-list-row" key={template.id}>
+                    <span>{template.name}</span>
+                    <button type="button" onClick={() => {
+                      const next = [...checklist, ...template.items.map(text => ({ id: `${Date.now()}-${text}`, text, done: false }))]
+                      setChecklist(next)
+                      localStorage.setItem('walk-checklist', JSON.stringify(next))
+                    }}>Apply</button>
+                  </div>
+                ))}
               </div>
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>
@@ -1629,13 +1684,23 @@ export default function App() {
                   <input value={featureDraft.client} onChange={event => setFeatureDraft({ ...featureDraft, client: event.target.value })} placeholder="Client name or email…" />
                   <button type="button" onClick={async () => {
                     if (!featureDraft.client.trim()) return
-                    const next = [...clientAccess, { id: String(Date.now()), name: featureDraft.client.trim(), projectId, live: true }]
+                    const token = crypto.randomUUID()
+                    const next = [...clientAccess, { id: token, name: featureDraft.client.trim(), projectId, live: true }]
                     setClientAccess(next)
                     setFeatureDraft(current => ({ ...current, client: '' }))
                     await saveFeatureData({ clientAccess: next })
                   }}>Grant</button>
                 </form>
-                {clientAccess.map(client => <div className="feature-list-row" key={client.id}><span>{client.name}</span><strong>{client.live ? 'Live' : 'Off'}</strong></div>)}
+                {clientAccess.map(client => (
+                  <div className="feature-list-row" key={client.id}>
+                    <span>{client.name}</span>
+                    <button type="button" onClick={async () => {
+                      const link = `${window.location.origin}/?client=${encodeURIComponent(client.id)}`
+                      await navigator.clipboard?.writeText(link)
+                      setError('Client live-link copied.')
+                    }}>Copy link</button>
+                  </div>
+                ))}
               </div>
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>
@@ -1669,7 +1734,21 @@ export default function App() {
                   <input value={featureDraft.agreement} onChange={event => setFeatureDraft({ ...featureDraft, agreement: event.target.value })} placeholder="Agreement title…" />
                   <button type="submit">Create</button>
                 </form>
-                {agreements.map(item => <div className="feature-list-row" key={item.id}><span>{item.title}</span><strong>{item.status}</strong></div>)}
+                {agreements.map((item, index) => (
+                  <div className="feature-list-row" key={item.id}>
+                    <span>{item.title}</span>
+                    <select value={item.status} onChange={async event => {
+                      const next = agreements.map((entry, entryIndex) => entryIndex === index ? { ...entry, status: event.target.value } : entry)
+                      setAgreements(next)
+                      await saveFeatureData({ agreements: next })
+                    }}>
+                      <option>Draft</option>
+                      <option>Sent</option>
+                      <option>Signed</option>
+                      <option>Stored</option>
+                    </select>
+                  </div>
+                ))}
               </div>
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>
@@ -1677,15 +1756,22 @@ export default function App() {
                 <form className="feature-inline-form" onSubmit={async event => {
                   event.preventDefault()
                   if (!featureDraft.translation.trim()) return
-                  const next = [...translations, { id: String(Date.now()), text: featureDraft.translation.trim(), translated: featureDraft.translation.trim(), language: 'Field note' }]
+                  const next = [...translations, { id: String(Date.now()), text: featureDraft.translation.trim(), translated: featureDraft.translation.trim(), language: translationLanguage }]
                   setTranslations(next)
                   setFeatureDraft(current => ({ ...current, translation: '' }))
                   await saveFeatureData({ translations: next })
                 }}>
                   <input value={featureDraft.translation} onChange={event => setFeatureDraft({ ...featureDraft, translation: event.target.value })} placeholder="Team note or phrase…" />
+                  <select className="feature-language" value={translationLanguage} onChange={event => setTranslationLanguage(event.target.value)}>
+                    <option>English</option>
+                    <option>Spanish</option>
+                    <option>French</option>
+                    <option>German</option>
+                    <option>Portuguese</option>
+                  </select>
                   <button type="submit">Save</button>
                 </form>
-                {translations.map(item => <div className="feature-list-row" key={item.id}><span>{item.text}</span></div>)}
+                {translations.map(item => <div className="feature-list-row" key={item.id}><span>{item.text}</span><strong>{item.language}</strong></div>)}
               </div>
               <div className="feature-card">
                 <span className={isOnline ? 'feature-status available' : 'feature-status testing'}>{isOnline ? 'Synced' : 'Offline'}</span>
