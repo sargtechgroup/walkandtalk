@@ -588,7 +588,7 @@ export default function App() {
     let targetSessionId = sessionId
     if (!targetSessionId) {
       const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
-      let targetProject = project
+      let targetProject = project || (projectId ? projects.find(item => item.id === projectId) || { id: projectId } : null)
       if (!targetProject) {
         const projectResponse = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
           method: 'POST',
