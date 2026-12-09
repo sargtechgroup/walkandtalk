@@ -370,7 +370,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'}`}>
+    <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'} ${!isInstalledApp && !sessionId ? 'map-active' : ''}`}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">W</div>
