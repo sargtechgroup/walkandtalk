@@ -153,6 +153,9 @@ export default function App() {
   const [showUserModal, setShowUserModal] = useState(false)
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'member' })
   const [showFeatureHub, setShowFeatureHub] = useState(false)
+  const [showMaintenance, setShowMaintenance] = useState(false)
+  const [maintenanceStatus, setMaintenanceStatus] = useState(null)
+  const [maintenancePlans, setMaintenancePlans] = useState([])
   const [checklist, setChecklist] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('walk-checklist') || '[]')
@@ -600,6 +603,32 @@ export default function App() {
     setNewUser({ name: '', email: '', password: '', role: 'member' })
   }
 
+  const openMaintenance = async () => {
+    setShowMaintenance(true)
+    try {
+      const [statusRes, plansRes] = await Promise.all([
+        fetch('/api/maintenance/status', { headers: authHeaders }),
+        fetch('/api/maintenance/plans', { headers: authHeaders }),
+      ])
+      if (statusRes.ok) setMaintenanceStatus(await statusRes.json())
+      if (plansRes.ok) setMaintenancePlans(await plansRes.json())
+    } catch {
+      setError('Could not load maintenance control.')
+    }
+  }
+
+  const updateMaintenancePlan = async (planId, patch) => {
+    const response = await fetch(`/api/maintenance/plans/${planId}`, {
+      method: 'PATCH',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+    if (response.ok) {
+      const updated = await response.json()
+      setMaintenancePlans(current => current.map(plan => plan.id === planId ? updated : plan))
+    }
+  }
+
   const generateWalkReport = () => {
     if (!sessionId) {
       setError('Select a walk before generating a report.')
@@ -825,6 +854,9 @@ export default function App() {
           <button className="primary" onClick={() => setShowProjectModal(true)}>+ New project</button>
           {authUser?.role === 'admin' && (
             <button type="button" className="add-user-button" onClick={() => setShowUserModal(true)}>+ User</button>
+          )}
+          {authUser?.platformRole === 'platform_admin' && (
+            <button type="button" className="maintenance-button" onClick={openMaintenance}>Maintenance</button>
           )}
           <button type="button" className="logout-button" onClick={logout}>Sign out</button>
         </div>
@@ -1194,6 +1226,48 @@ export default function App() {
               <button className="primary" type="submit">Add project</button>
             </div>
           </form>
+        </div>
+      )}
+      {showMaintenance && (
+        <div className="modal-backdrop" onMouseDown={() => setShowMaintenance(false)}>
+          <div className="maintenance-modal" onMouseDown={event => event.stopPropagation()}>
+            <div className="maintenance-header">
+              <div>
+                <span>WalkAndTalk platform</span>
+                <h2>Maintenance control</h2>
+              </div>
+              <button type="button" onClick={() => setShowMaintenance(false)}>Close</button>
+            </div>
+            {maintenanceStatus && (
+              <div className="maintenance-status-grid">
+                <div><span>Status</span><strong>{maintenanceStatus.status}</strong></div>
+                <div><span>Companies</span><strong>{maintenanceStatus.companies}</strong></div>
+                <div><span>Users</span><strong>{maintenanceStatus.users}</strong></div>
+                <div><span>Projects</span><strong>{maintenanceStatus.projects}</strong></div>
+                <div><span>Walks</span><strong>{maintenanceStatus.walks}</strong></div>
+                <div><span>Media</span><strong>{maintenanceStatus.media}</strong></div>
+              </div>
+            )}
+            <div className="maintenance-plan-list">
+              {maintenancePlans.map(plan => (
+                <div className="maintenance-plan" key={plan.id}>
+                  <div>
+                    <strong>{plan.name}</strong>
+                    <select value={plan.status} onChange={event => updateMaintenancePlan(plan.id, { status: event.target.value })}>
+                      <option value="available">Available</option>
+                      <option value="testing">Testing</option>
+                      <option value="planned">Planned</option>
+                    </select>
+                  </div>
+                  <div className="maintenance-progress">
+                    <input type="range" min="0" max="100" value={plan.progress} onChange={event => updateMaintenancePlan(plan.id, { progress: Number(event.target.value) })} />
+                    <span>{plan.progress}%</span>
+                  </div>
+                  <ul>{plan.features.map(feature => <li key={feature}>{feature}</li>)}</ul>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
       {showFeatureHub && (

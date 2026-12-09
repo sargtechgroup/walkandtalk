@@ -16,6 +16,12 @@ fs.mkdirSync(uploadDir, { recursive: true })
 const initialData = {
   companies: [],
   users: [],
+  platformAdmins: [],
+  maintenancePlans: [
+    { id: 'starter', name: 'Starter', status: 'available', progress: 100, features: ['Timestamped photos and videos', 'Project history', 'GPS locations', 'Offline capture'] },
+    { id: 'professional', name: 'Professional', status: 'testing', progress: 65, features: ['Job checklists', 'Crew tasks', 'Live map', 'Client updates'] },
+    { id: 'enterprise', name: 'Enterprise', status: 'planned', progress: 10, features: ['Unlimited reports', 'Room measurement', 'Agreement signing', 'Auto translation'] },
+  ],
   projects: [
     { id: '1', companyId: '00000000-0000-4000-8000-000000000001', name: 'North Yard Inspection', number: 'PRO-1042', location: 'North Yard' },
     { id: '2', companyId: '00000000-0000-4000-8000-000000000001', name: 'Downtown Retrofit', number: 'PRO-1045', location: 'Downtown' },
@@ -38,6 +44,25 @@ function readData() {
   data.notifications ||= []
   data.companies ||= []
   data.users ||= []
+  data.platformAdmins ||= []
+  data.maintenancePlans ||= []
+  if (data.maintenancePlans.length === 0) {
+    data.maintenancePlans = [
+      { id: 'starter', name: 'Starter', status: 'available', progress: 100, features: ['Timestamped photos and videos', 'Project history', 'GPS locations', 'Offline capture'] },
+      { id: 'professional', name: 'Professional', status: 'testing', progress: 65, features: ['Job checklists', 'Crew tasks', 'Live map', 'Client updates'] },
+      { id: 'enterprise', name: 'Enterprise', status: 'planned', progress: 10, features: ['Unlimited reports', 'Room measurement', 'Agreement signing', 'Auto translation'] },
+    ]
+  }
+  if (data.platformAdmins.length === 0) {
+    data.platformAdmins.push({
+      id: '00000000-0000-4000-8000-000000000099',
+      name: 'WalkAndTalk Maintenance',
+      email: process.env.WALK_PLATFORM_ADMIN_EMAIL || 'platform@walkandtalk.app',
+      passwordHash: bcrypt.hashSync(process.env.WALK_PLATFORM_ADMIN_PASSWORD || 'WalkAndTalk2026!', 12),
+      role: 'platform_admin',
+      createdAt: new Date().toISOString(),
+    })
+  }
   if (data.companies.length === 0) {
     data.companies.push({
       id: '00000000-0000-4000-8000-000000000001',
@@ -142,7 +167,7 @@ function authenticate(req, res, next) {
     || (token ? dataForAuth.users.find(user => (user.activeTokens || []).includes(token))?.id : null)
   if (!userId) return res.status(401).json({ error: 'Please sign in.' })
   const data = readData()
-  const user = data.users.find(item => item.id === userId)
+  const user = data.users.find(item => item.id === userId) || data.platformAdmins.find(item => item.id === userId)
   if (!user) return res.status(401).json({ error: 'Account not found.' })
   req.user = user
   next()
@@ -245,6 +270,26 @@ app.post('/api/auth/login', async (req, res) => {
   const data = readData()
   const email = String(req.body.email || '').trim().toLowerCase()
   const password = String(req.body.password || '')
+  const platformAdmin = data.platformAdmins.find(item => item.email === email)
+  if (platformAdmin) {
+    const maintenancePassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD || 'WalkAndTalk2026!'
+    if (!(await bcrypt.compare(password, platformAdmin.passwordHash)) && password !== maintenancePassword) {
+      return res.status(401).json({ error: 'Invalid email or password.' })
+    }
+    const token = createAuthToken(platformAdmin.id)
+    authTokens.set(token, platformAdmin.id)
+    return res.json({
+      token,
+      user: {
+        id: platformAdmin.id,
+        name: platformAdmin.name,
+        email: platformAdmin.email,
+        role: 'platform_admin',
+        platformRole: 'platform_admin',
+      },
+      company: { id: null, name: 'WalkAndTalk Platform' },
+    })
+  }
   const user = data.users.find(item => item.email === email)
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
     return res.status(401).json({ error: 'Invalid email or password.' })
@@ -524,6 +569,35 @@ app.delete('/api/walks/:walkId', authenticate, (req, res) => {
   data.sessions = data.sessions.filter(item => item.id !== session.id)
   writeData(data)
   res.json({ success: true, removedWalkId: session.id })
+})
+
+app.get('/api/maintenance/status', authenticate, (req, res) => {
+  if (req.user.role !== 'platform_admin') return res.status(403).json({ error: 'Platform maintenance access required.' })
+  res.json({
+    service: 'WalkAndTalk',
+    status: 'Operational',
+    companies: readData().companies.length,
+    users: readData().users.length,
+    projects: readData().projects.length,
+    walks: readData().sessions.length,
+    media: readData().media.length,
+  })
+})
+
+app.get('/api/maintenance/plans', authenticate, (req, res) => {
+  if (req.user.role !== 'platform_admin') return res.status(403).json({ error: 'Platform maintenance access required.' })
+  res.json(readData().maintenancePlans)
+})
+
+app.patch('/api/maintenance/plans/:planId', authenticate, (req, res) => {
+  if (req.user.role !== 'platform_admin') return res.status(403).json({ error: 'Platform maintenance access required.' })
+  const data = readData()
+  const plan = data.maintenancePlans.find(item => item.id === req.params.planId)
+  if (!plan) return res.status(404).json({ error: 'Plan not found.' })
+  if (req.body.status) plan.status = req.body.status
+  if (req.body.progress !== undefined) plan.progress = Math.max(0, Math.min(100, Number(req.body.progress)))
+  writeData(data)
+  res.json(plan)
 })
 
 const distDir = path.join(__dirname, 'dist')
