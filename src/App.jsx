@@ -61,6 +61,7 @@ export default function App() {
   const [showProjectModal, setShowProjectModal] = useState(false)
   const [newProject, setNewProject] = useState({ name: '', number: '', location: '' })
   const [installPrompt, setInstallPrompt] = useState(null)
+  const [locationStatus, setLocationStatus] = useState('GPS location will be recorded with each capture')
   const [isInstalledApp, setIsInstalledApp] = useState(() =>
     window.matchMedia('(display-mode: standalone)').matches ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
@@ -149,6 +150,29 @@ export default function App() {
       window.removeEventListener('appinstalled', handleAppInstalled)
     }
   }, [])
+
+  const refreshLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationStatus('GPS unavailable in this browser')
+      return
+    }
+    setLocationStatus('Requesting GPS location...')
+    navigator.geolocation.getCurrentPosition(
+      position => setLocationStatus(
+        `GPS ready · ${position.coords.latitude.toFixed(6)}, ${position.coords.longitude.toFixed(6)}`
+      ),
+      error => setLocationStatus(
+        error.code === 1
+          ? 'Location permission denied — enable Location for WalkAndTalk'
+          : 'GPS location unavailable'
+      ),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    )
+  }
+
+  useEffect(() => {
+    if (isInstalledApp) refreshLocation()
+  }, [isInstalledApp])
 
   const installApp = async () => {
     if (!installPrompt) return
@@ -240,6 +264,9 @@ export default function App() {
       form.append('latitude', String(location.latitude))
       form.append('longitude', String(location.longitude))
       form.append('locationAccuracy', String(location.accuracy))
+      setLocationStatus(`GPS recorded · ${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`)
+    } else {
+      setLocationStatus('Location permission denied or unavailable')
     }
     const response = await fetch(`/api/walks/${sessionId}/media`, {
       method: 'POST',
@@ -363,6 +390,10 @@ export default function App() {
         <section className="capture">
           {isInstalledApp ? (
             <>
+              <div className="location-status" role="status">
+                <span>{locationStatus}</span>
+                <button type="button" onClick={refreshLocation}>Refresh GPS</button>
+              </div>
               <div className="camera">
                 <video ref={videoRef} muted playsInline />
                 {cameraOn && (
