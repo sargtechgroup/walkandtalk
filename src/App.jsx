@@ -71,6 +71,35 @@ export default function App() {
   const project = projects.find(item => item.id === projectId)
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
+  const locationCaptures = sessions.flatMap(session =>
+    (session.mediaLocations || []).map(location => ({
+      ...location,
+      sessionId: session.id,
+      sessionTitle: session.title,
+    }))
+  )
+  const projectHasRecentUpdate = sessions.some(session => session.hasRecentUpdate)
+  const latestProjectUpdate = sessions.reduce((latest, session) => {
+    return session.latestUpdate && (!latest || session.latestUpdate > latest)
+      ? session.latestUpdate
+      : latest
+  }, null)
+
+  const locationMapUrl = (() => {
+    if (locationCaptures.length === 0) return null
+    const latitudes = locationCaptures.map(item => item.latitude)
+    const longitudes = locationCaptures.map(item => item.longitude)
+    const minLat = Math.min(...latitudes) - 0.01
+    const maxLat = Math.max(...latitudes) + 0.01
+    const minLon = Math.min(...longitudes) - 0.01
+    const maxLon = Math.max(...longitudes) + 0.01
+    const params = new URLSearchParams({
+      bbox: `${minLon},${minLat},${maxLon},${maxLat}`,
+      layer: 'mapnik',
+    })
+    locationCaptures.forEach(item => params.append('marker', `${item.latitude},${item.longitude}`))
+    return `https://www.openstreetmap.org/export/embed.html?${params.toString()}`
+  })()
 
   useEffect(() => {
     const loadProjects = async () => {
@@ -507,19 +536,46 @@ export default function App() {
               </div>
             ) : (
               <div className="install-view">
-                <div className="install-icon">W</div>
-                <h2>Download WalkAndTalk</h2>
-                <p>Use the installed app on iPhone, iPad, or Android to capture photos and videos and add marked comments.</p>
-                {installPrompt ? (
-                  <button className="primary install-button" onClick={installApp}>Install app</button>
-                ) : (
-                  <div className="install-instructions">
-                    <strong>iPhone / iPad</strong>
-                    <span>Open in Safari, tap Share, then Add to Home Screen.</span>
-                    <strong>Android</strong>
-                    <span>Open in Chrome, tap Menu, then Install app.</span>
+                <div className="project-map">
+                  <div className="map-header">
+                    <div>
+                      <h2>Project locations</h2>
+                      <span>{project?.name || 'Select a project'}</span>
+                    </div>
+                    {installPrompt && (
+                      <button className="primary install-button" onClick={installApp}>Install app</button>
+                    )}
                   </div>
-                )}
+                  {locationMapUrl ? (
+                    <iframe
+                      title={`Map of ${project?.name || 'project'} locations`}
+                      src={locationMapUrl}
+                      className="location-map"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="map-empty">
+                      <span className="map-pin">●</span>
+                      <strong>{project?.name || 'No project selected'}</strong>
+                      <span>{locationCaptures.length === 0 ? 'No submitted GPS locations yet' : 'Location unavailable'}</span>
+                    </div>
+                  )}
+                  <div className="project-status-card">
+                    <div>
+                      <strong>{project?.name || 'No project'}</strong>
+                      {project?.number && <span>{project.number}</span>}
+                    </div>
+                    <div className={`update-status ${projectHasRecentUpdate ? 'updated' : 'stale'}`}>
+                      <span />
+                      {projectHasRecentUpdate ? 'Updated' : 'No recent update'}
+                    </div>
+                  </div>
+                  {latestProjectUpdate && (
+                    <div className="latest-update">
+                      Last captured {formatRecordedDate(latestProjectUpdate)}
+                    </div>
+                  )}
+                </div>
               </div>
             )
           )}

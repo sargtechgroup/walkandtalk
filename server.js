@@ -70,10 +70,32 @@ app.get('/api/projects/:projectId/walks', (req, res) => {
   const data = readData()
   const sessions = data.sessions
     .filter(session => session.projectId === req.params.projectId)
-    .map(session => ({
-      ...session,
-      mediaCount: data.media.filter(item => item.sessionId === session.id).length,
-    }))
+    .map(session => {
+      const media = data.media.filter(item => item.sessionId === session.id)
+      const mediaLocations = media
+        .filter(item => item.latitude != null && item.longitude != null)
+        .map(item => ({
+          latitude: item.latitude,
+          longitude: item.longitude,
+          capturedAt: item.capturedAt || item.createdAt,
+          name: item.name,
+          type: item.type,
+        }))
+      const latestUpdate = media.reduce((latest, item) => {
+        const value = item.capturedAt || item.createdAt
+        return !latest || value > latest ? value : latest
+      }, null)
+      const mediaCount = media.length
+      return {
+        ...session,
+        mediaCount,
+        mediaLocations,
+        latestUpdate,
+        hasRecentUpdate: latestUpdate
+          ? Date.now() - new Date(latestUpdate).getTime() <= 7 * 24 * 60 * 60 * 1000
+          : false,
+      }
+    })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   res.json(sessions)
 })
