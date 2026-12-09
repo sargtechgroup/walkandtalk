@@ -1508,7 +1508,7 @@ export default function App() {
           )}
         </section>
 
-        <aside className={`comments ${showCommentDrawer ? 'open' : 'closed'}`}>
+        <aside className={`comments ${showCommentDrawer && (!isInstalledApp || pwaView === 'captures') ? 'open' : 'closed'}`}>
           {selectedCapture ? (
             <>
               <div className="comment-heading">
