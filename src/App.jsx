@@ -256,6 +256,7 @@ export default function App() {
     setSessionId('')
     setCaptures([])
     setSelectedCapture(null)
+    setIsLoading(false)
     setCompanyInviteId('')
     setAuthMode('login')
     const url = new URL(window.location.href)
@@ -351,6 +352,12 @@ export default function App() {
 
   useEffect(() => {
     const loadProjects = async () => {
+      if (!authToken) {
+        setProjects([])
+        setProjectId('')
+        setIsLoading(false)
+        return
+      }
       setIsLoading(true)
       try {
         const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
@@ -1133,11 +1140,6 @@ export default function App() {
   if (!authToken) {
     return (
       <div className="auth-screen">
-        {isLoading && (
-          <div className="loading-overlay" role="status" aria-label="Loading">
-            <div className="loading-w">W</div>
-          </div>
-        )}
         {captureStatus && <div className="capture-status" role="status">{captureStatus}</div>}
         <div className="auth-orb auth-orb-one" />
         <div className="auth-orb auth-orb-two" />
