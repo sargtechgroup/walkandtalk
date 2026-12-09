@@ -149,6 +149,11 @@ function authenticate(req, res, next) {
 }
 
 function getRequestCompanyId(req, data) {
+  const queryCompanyId = req.query.companyId || req.query.company
+  if (queryCompanyId) {
+    const company = data.companies.find(item => item.id === String(queryCompanyId))
+    if (company) return company.id
+  }
   return req.user?.companyId || data.companies?.[0]?.id || '00000000-0000-4000-8000-000000000001'
 }
 

@@ -233,7 +233,8 @@ export default function App() {
     }
     const loadSessions = async () => {
       try {
-        const response = await fetch(`/api/projects/${projectId}/walks`, { headers: authHeaders })
+        const companyId = companyInviteId || authUser?.companyId
+        const response = await fetch(`/api/projects/${projectId}/walks${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
         if (response.status === 401) {
           setError('Session expired. Please sign in again.')
           return
@@ -277,7 +278,8 @@ export default function App() {
     if (!projectId) return undefined
     const loadNotifications = async () => {
       try {
-        const response = await fetch(`/api/projects/${projectId}/notifications`, { headers: authHeaders })
+        const companyId = companyInviteId || authUser?.companyId
+        const response = await fetch(`/api/projects/${projectId}/notifications${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
         if (response.status === 401) {
           setError('Session expired. Please sign in again.')
           return
@@ -381,9 +383,18 @@ export default function App() {
   }
 
   const openWalk = async walkId => {
-    const response = await fetch(`/api/walks/${walkId}`, { headers: authHeaders })
+    const companyId = companyInviteId || authUser?.companyId
+    const response = await fetch(`/api/walks/${walkId}${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
     if (response.status === 401) {
       setError('Session expired. Please sign in again.')
+      return
+    }
+    if (response.status === 404) {
+      setSessions(current => current.filter(item => item.id !== walkId))
+      setSessionId('')
+      setCaptures([])
+      setSelectedCapture(null)
+      setError('This walk is no longer available.')
       return
     }
     if (!response.ok) return
