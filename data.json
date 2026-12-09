@@ -1,0 +1,346 @@
+{
+  "projects": [
+    {
+      "id": "1",
+      "name": "North Yard Inspection",
+      "number": "PRO-1042",
+      "location": "North Yard",
+      "companyId": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "2",
+      "name": "Downtown Retrofit",
+      "number": "PRO-1045",
+      "location": "Downtown",
+      "companyId": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "1796793249188",
+      "companyId": "4d322522-f688-4a58-9730-e88fee320019",
+      "name": "Debug Project",
+      "number": "DBG",
+      "location": "Test"
+    },
+    {
+      "id": "1796845929311",
+      "companyId": "09d7ac5c-cf46-4401-9248-b2410d045959",
+      "name": "A Project",
+      "number": "",
+      "location": ""
+    },
+    {
+      "id": "1796845929315",
+      "companyId": "b0bcc812-9d5b-485a-890f-07548e8fc792",
+      "name": "B Project",
+      "number": "",
+      "location": ""
+    }
+  ],
+  "sessions": [
+    {
+      "id": "1796794012641",
+      "projectId": "1",
+      "companyId": "00000000-0000-4000-8000-000000000001",
+      "title": "Comment test",
+      "createdAt": "2026-12-09T05:26:52.641Z"
+    },
+    {
+      "id": "1796793249192",
+      "projectId": "1796793249188",
+      "companyId": "4d322522-f688-4a58-9730-e88fee320019",
+      "title": "Debug Walk",
+      "createdAt": "2026-12-09T05:14:09.192Z"
+    },
+    {
+      "id": "1796790093289",
+      "projectId": "1",
+      "title": "Delete test walk",
+      "createdAt": "2026-12-09T04:21:33.289Z",
+      "companyId": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "1796788030099",
+      "projectId": "1",
+      "title": "Walk recorded December 08 2026",
+      "createdAt": "2026-12-09T03:47:10.100Z",
+      "companyId": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "1796784947263",
+      "projectId": "1",
+      "title": "Walk 12/8/26, 8:55 PM",
+      "createdAt": "2026-12-09T02:55:47.263Z",
+      "viewedAt": "2026-12-09T04:28:37.089Z",
+      "viewedBy": "Web reviewer",
+      "companyId": "00000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "media": [
+    {
+      "id": "1796794012654",
+      "sessionId": "1796794012641",
+      "companyId": "00000000-0000-4000-8000-000000000001",
+      "type": "photo",
+      "name": "test.jpg",
+      "url": "/uploads/media-1796794012650-50811540.jpg",
+      "mimeType": "image/jpeg",
+      "latitude": null,
+      "longitude": null,
+      "locationAccuracy": null,
+      "capturedAt": "2026-12-09T05:26:52.654Z",
+      "createdAt": "2026-12-09T05:26:52.654Z"
+    },
+    {
+      "id": "1796793249204",
+      "sessionId": "1796793249192",
+      "companyId": "4d322522-f688-4a58-9730-e88fee320019",
+      "type": "photo",
+      "name": "Test Photo",
+      "url": "/uploads/media-1796793249200-795185013.jpg",
+      "mimeType": "image/jpeg",
+      "latitude": null,
+      "longitude": null,
+      "locationAccuracy": null,
+      "capturedAt": "2026-12-09T05:14:09.204Z",
+      "createdAt": "2026-12-09T05:14:09.204Z"
+    },
+    {
+      "id": "1796784967184",
+      "sessionId": "1796784947263",
+      "type": "photo",
+      "name": "Test photo",
+      "url": "/uploads/media-1796784967180-827393584.svg",
+      "mimeType": "image/svg+xml",
+      "createdAt": "2026-12-09T02:56:07.184Z",
+      "companyId": "00000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "comments": [
+    {
+      "id": "1796788060727",
+      "mediaId": "1796784967184",
+      "text": "Verify doorway clearance",
+      "x": null,
+      "y": null,
+      "videoTime": null,
+      "createdAt": "2026-12-09T03:47:40.727Z"
+    },
+    {
+      "id": "1796790517098",
+      "mediaId": "1796784967184",
+      "text": "Review notification test",
+      "x": null,
+      "y": null,
+      "videoTime": null,
+      "createdAt": "2026-12-09T04:28:37.098Z"
+    },
+    {
+      "id": "1796793249208",
+      "mediaId": "1796793249204",
+      "text": "Debug comment",
+      "x": null,
+      "y": null,
+      "videoTime": null,
+      "createdAt": "2026-12-09T05:14:09.208Z"
+    },
+    {
+      "id": "1796794012657",
+      "mediaId": "1796794012654",
+      "text": "No-token comment test",
+      "x": null,
+      "y": null,
+      "videoTime": null,
+      "createdAt": "2026-12-09T05:26:52.657Z"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "1796790517098",
+      "walkId": "1796784947263",
+      "mediaId": "1796784967184",
+      "commentId": "1796790517098",
+      "text": "Review notification test",
+      "seen": false,
+      "createdAt": "2026-12-09T04:28:37.098Z"
+    },
+    {
+      "id": "1796793249208",
+      "walkId": "1796793249192",
+      "mediaId": "1796793249204",
+      "commentId": "1796793249208",
+      "text": "Debug comment",
+      "seen": false,
+      "createdAt": "2026-12-09T05:14:09.208Z"
+    },
+    {
+      "id": "1796794012657",
+      "walkId": "1796794012641",
+      "mediaId": "1796794012654",
+      "commentId": "1796794012657",
+      "text": "No-token comment test",
+      "seen": false,
+      "createdAt": "2026-12-09T05:26:52.657Z"
+    }
+  ],
+  "companies": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Default Company",
+      "createdAt": "2026-12-09T04:38:02.419Z"
+    },
+    {
+      "id": "b3a93382-42c3-4c4c-9342-8d7b1e5b7ec9",
+      "name": "Test Company",
+      "createdAt": "2026-12-09T04:38:02.419Z"
+    },
+    {
+      "id": "4d322522-f688-4a58-9730-e88fee320019",
+      "name": "Debug Co",
+      "createdAt": "2026-12-09T05:14:08.951Z"
+    },
+    {
+      "id": "4351c751-a2b6-4312-83bb-82d70f724846",
+      "name": "Company A",
+      "createdAt": "2026-12-09T19:51:12.154Z"
+    },
+    {
+      "id": "509367b0-45a3-48d3-a453-2ee620dee103",
+      "name": "Company B",
+      "createdAt": "2026-12-09T19:51:12.395Z"
+    },
+    {
+      "id": "09d7ac5c-cf46-4401-9248-b2410d045959",
+      "name": "Company A",
+      "createdAt": "2026-12-09T19:52:08.856Z"
+    },
+    {
+      "id": "b0bcc812-9d5b-485a-890f-07548e8fc792",
+      "name": "Company B",
+      "createdAt": "2026-12-09T19:52:09.090Z"
+    }
+  ],
+  "users": [
+    {
+      "id": "944db723-b5c6-4d29-98f3-d3201a193e15",
+      "companyId": "b3a93382-42c3-4c4c-9342-8d7b1e5b7ec9",
+      "name": "Test Admin",
+      "email": "admin@testco.local",
+      "passwordHash": "$2b$12$e67aKQbx1dD37lNqOw3v/.IsLO0a34K6PxTJBPZzWV0GRbAr5aPjG",
+      "role": "admin",
+      "createdAt": "2026-12-09T04:38:02.659Z",
+      "activeTokens": [
+        "b8fedb294656d1db83e3676177be6eaa2f7075f569824b8b5b450d6c4aa5685d",
+        "b6b85d7ea602f10fe54b360f7a26abc81da46446c2775ed78ee01a868829900f",
+        "22016e6e5b42edf013ade449bff391907cc23e11558088ecfabbfece4340d476"
+      ]
+    },
+    {
+      "id": "54c9dd7b-32e2-4361-b922-413ee8f85a19",
+      "companyId": "4d322522-f688-4a58-9730-e88fee320019",
+      "name": "Admin",
+      "email": "admin-1796793248893@test.local",
+      "passwordHash": "$2b$12$KrA/ePi2gYu2HI97trjmAuREVJrafR5m6SJ/95pbIVE0qvZYp6CkS",
+      "role": "admin",
+      "createdAt": "2026-12-09T05:14:09.176Z",
+      "activeTokens": [
+        "eyJ1c2VySWQiOiI1NGM5ZGQ3Yi0zMmUyLTQzNjEtYjkyMi00MTNlZThmODVhMTkiLCJleHAiOjE3OTkzODUyNDkxNzd9.bZ89g3R92UaI1lulpDjBBGfkj_5wVz55wV9pFmRnFSw"
+      ]
+    },
+    {
+      "id": "2a24948a-1494-4ada-ae32-0693a12f2070",
+      "companyId": "4351c751-a2b6-4312-83bb-82d70f724846",
+      "name": "Admin",
+      "email": "a1796845872074@test.local",
+      "passwordHash": "$2b$12$8cELGK81Vjq2jCYuwMSRzuwh7.LvtTz9GHwlm0V9Dbn0.BYQY4aYa",
+      "role": "admin",
+      "createdAt": "2026-12-09T19:51:12.380Z",
+      "activeTokens": [
+        "eyJ1c2VySWQiOiIyYTI0OTQ4YS0xNDk0LTRhZGEtYWUzMi0wNjkzYTEyZjIwNzAiLCJleHAiOjE3OTk0Mzc4NzIzODF9.nkh0yyY_nuutcb8L1p3w4LdOCvvx2DFR3anHAuHTjSA"
+      ]
+    },
+    {
+      "id": "8b2d9852-d8b5-42d6-9c78-daea543b5432",
+      "companyId": "509367b0-45a3-48d3-a453-2ee620dee103",
+      "name": "Admin",
+      "email": "b1796845872391@test.local",
+      "passwordHash": "$2b$12$XUShA5d2l3Fgu1D2etVMteHUjc0IikMhU8TsbYcdk3q.bhYgTXFIq",
+      "role": "admin",
+      "createdAt": "2026-12-09T19:51:12.615Z",
+      "activeTokens": [
+        "eyJ1c2VySWQiOiI4YjJkOTg1Mi1kOGI1LTQyZDYtOWM3OC1kYWVhNTQzYjU0MzIiLCJleHAiOjE3OTk0Mzc4NzI2MTZ9.6ubYjlmaWhItO1_0ekJD5YULD3OjGOoH48q3lghuzec"
+      ]
+    },
+    {
+      "id": "dd5f2ba0-a016-4036-af3f-3734e40f6069",
+      "companyId": "09d7ac5c-cf46-4401-9248-b2410d045959",
+      "name": "Admin",
+      "email": "a1796845928803@test.local",
+      "passwordHash": "$2b$12$RhDimFXJGvLd0dMtO91PE.ZRLg8cajQdOi2QhOEfX.on0bEbhGwvm",
+      "role": "admin",
+      "createdAt": "2026-12-09T19:52:09.080Z",
+      "activeTokens": [
+        "eyJ1c2VySWQiOiJkZDVmMmJhMC1hMDE2LTQwMzYtYWYzZi0zNzM0ZTQwZjYwNjkiLCJleHAiOjE3OTk0Mzc5MjkwODB9.3d7u4JB5EAjF4wlWZwTlTbX7Wsehyo9tAhfqGi3ol0w"
+      ]
+    },
+    {
+      "id": "c5b90597-d6bb-4ff2-9c7e-a2677e373b51",
+      "companyId": "b0bcc812-9d5b-485a-890f-07548e8fc792",
+      "name": "Admin",
+      "email": "b1796845929087@test.local",
+      "passwordHash": "$2b$12$ehrtg64xc1TceRXzu.XOXOJ2Wv5XVZOByxgFU5NFGRXU.3W.xuBge",
+      "role": "admin",
+      "createdAt": "2026-12-09T19:52:09.307Z",
+      "activeTokens": [
+        "eyJ1c2VySWQiOiJjNWI5MDU5Ny1kNmJiLTRmZjItOWM3ZS1hMjY3N2UzNzNiNTEiLCJleHAiOjE3OTk0Mzc5MjkzMDh9.J1uEr4sfpIrxYnABtSyK_PFCcnws8dzsPJM_TAfwDJI"
+      ]
+    }
+  ],
+  "platformAdmins": [
+    {
+      "id": "00000000-0000-4000-8000-000000000099",
+      "name": "WalkAndTalk Maintenance",
+      "email": "sargtechgroup@gmail.com",
+      "passwordHash": "$2b$12$HglAXh27gMcnhsK2S6H10u45hqn0zfrpl9xsXQihSiDSctSW/60G2",
+      "role": "platform_admin",
+      "createdAt": "2026-12-09T20:16:59.342Z"
+    }
+  ],
+  "maintenancePlans": [
+    {
+      "id": "starter",
+      "name": "Starter",
+      "status": "available",
+      "progress": 100,
+      "features": [
+        "Timestamped photos and videos",
+        "Project history",
+        "GPS locations",
+        "Offline capture"
+      ]
+    },
+    {
+      "id": "professional",
+      "name": "Professional",
+      "status": "testing",
+      "progress": 70,
+      "features": [
+        "Job checklists",
+        "Crew tasks",
+        "Live map",
+        "Client updates"
+      ]
+    },
+    {
+      "id": "enterprise",
+      "name": "Enterprise",
+      "status": "planned",
+      "progress": 10,
+      "features": [
+        "Unlimited reports",
+        "Room measurement",
+        "Agreement signing",
+        "Auto translation"
+      ]
+    }
+  ]
+}
