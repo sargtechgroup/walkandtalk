@@ -238,6 +238,23 @@ export default function App() {
     window.navigator.standalone === true
   )
   const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {}
+  const clearAuthSession = () => {
+    streamRef.current?.getTracks().forEach(track => track.stop())
+    streamRef.current = null
+    setCameraOn(false)
+    localStorage.removeItem('walk-token')
+    localStorage.removeItem('walk-user')
+    localStorage.removeItem('walk-company')
+    setAuthToken('')
+    setAuthUser(null)
+    setAuthCompany(null)
+    setProjects([])
+    setProjectId('')
+    setSessions([])
+    setSessionId('')
+    setCaptures([])
+    setSelectedCapture(null)
+  }
   useEffect(() => {
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     if (!activeCompanyId) return
@@ -301,6 +318,7 @@ export default function App() {
         const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
         const response = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { headers: authHeaders })
         if (response.status === 401) {
+          clearAuthSession()
           setError('Session expired. Please sign in again.')
           return
         }
@@ -325,6 +343,7 @@ export default function App() {
         const companyId = companyInviteId || authUser?.companyId
         const response = await fetch(`/api/projects/${projectId}/walks${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
         if (response.status === 401) {
+          clearAuthSession()
           setError('Session expired. Please sign in again.')
           return
         }
@@ -370,6 +389,7 @@ export default function App() {
         const companyId = companyInviteId || authUser?.companyId
         const response = await fetch(`/api/projects/${projectId}/notifications${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
         if (response.status === 401) {
+          clearAuthSession()
           setError('Session expired. Please sign in again.')
           return
         }
@@ -491,6 +511,7 @@ export default function App() {
     const companyId = companyInviteId || authUser?.companyId
     const response = await fetch(`/api/walks/${walkId}${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
     if (response.status === 401) {
+      clearAuthSession()
       setError('Session expired. Please sign in again.')
       return
     }
@@ -641,6 +662,11 @@ export default function App() {
       body: form,
     })
     if (!response.ok) {
+      if (response.status === 401) {
+        clearAuthSession()
+        setError('Session expired. Please sign in again.')
+        return
+      }
       setError((await response.json()).error || 'Could not submit media.')
       return
     }
@@ -715,15 +741,7 @@ export default function App() {
   }
 
   const logout = () => {
-    streamRef.current?.getTracks().forEach(track => track.stop())
-    streamRef.current = null
-    setCameraOn(false)
-    localStorage.removeItem('walk-token')
-    localStorage.removeItem('walk-user')
-    localStorage.removeItem('walk-company')
-    setAuthToken('')
-    setAuthUser(null)
-    setAuthCompany(null)
+    clearAuthSession()
   }
 
   const addUser = async event => {
@@ -775,6 +793,10 @@ export default function App() {
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     })
+    if (response.status === 401) {
+      clearAuthSession()
+      throw new Error('Session expired. Please sign in again.')
+    }
     if (!response.ok) throw new Error('Could not save field tool data')
     return response.json()
   }
@@ -799,6 +821,11 @@ export default function App() {
         headers: authHeaders,
         body: form,
       })
+      if (response.status === 401) {
+        clearAuthSession()
+        setError('Session expired. Please sign in again.')
+        break
+      }
       if (response.ok) {
         await deleteOfflineCapture(item.id)
       }
@@ -813,7 +840,13 @@ export default function App() {
     if (!authToken) return
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     fetch(`/api/feature-data${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { headers: authHeaders })
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('Could not load field tools')))
+      .then(response => {
+        if (response.status === 401) {
+          clearAuthSession()
+          throw new Error('Session expired. Please sign in again.')
+        }
+        return response.ok ? response.json() : Promise.reject(new Error('Could not load field tools'))
+      })
       .then(data => {
         setFeatureTasks(data.tasks || [])
         setFeatureTemplates(data.templates || [])
@@ -913,6 +946,7 @@ export default function App() {
     if (!response.ok) {
       const data = await response.json()
       if (response.status === 401) {
+        clearAuthSession()
         setError('Please sign in again.')
         return
       }
