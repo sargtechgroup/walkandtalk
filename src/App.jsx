@@ -453,7 +453,17 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!isInstalledApp || pwaView !== 'camera' || cameraOn) return
+    if (!isInstalledApp || pwaView !== 'camera') return
+    const existingStream = streamRef.current
+    const hasLiveTracks = existingStream?.getTracks().some(track => track.readyState === 'live')
+    if (existingStream && hasLiveTracks) {
+      if (videoRef.current) {
+        videoRef.current.srcObject = existingStream
+        videoRef.current.play().catch(() => {})
+      }
+      setCameraOn(true)
+      return
+    }
     startCamera()
   }, [isInstalledApp, pwaView, cameraOn])
 
@@ -705,6 +715,9 @@ export default function App() {
   }
 
   const logout = () => {
+    streamRef.current?.getTracks().forEach(track => track.stop())
+    streamRef.current = null
+    setCameraOn(false)
     localStorage.removeItem('walk-token')
     localStorage.removeItem('walk-user')
     localStorage.removeItem('walk-company')
