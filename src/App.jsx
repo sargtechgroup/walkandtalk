@@ -635,6 +635,38 @@ export default function App() {
             <span>Photo timeline</span>
             <span>Video captures</span>
           </div>
+          <div className="auth-feature-grid">
+            <div>
+              <strong>Capture every job</strong>
+              <ul>
+                <li>Timestamped photos and videos</li>
+                <li>Auto-organized project history</li>
+                <li>Generate reports from field work</li>
+                <li>Live client job updates</li>
+                <li>Offline capture with auto-sync</li>
+              </ul>
+            </div>
+            <div>
+              <strong>Manage every crew</strong>
+              <ul>
+                <li>Real-time job tracking</li>
+                <li>Standard team checklists</li>
+                <li>Assign tasks across crews</li>
+                <li>Multiple jobs on one map</li>
+                <li>Custom client access</li>
+              </ul>
+            </div>
+            <div>
+              <strong>Keep work moving</strong>
+              <ul>
+                <li>Unlimited workflow templates</li>
+                <li>Unlimited job reports</li>
+                <li>Room measurement tools</li>
+                <li>Agreements to sign and store</li>
+                <li>Auto-translated communication</li>
+              </ul>
+            </div>
+          </div>
         </div>
         <form className="auth-card" onSubmit={submitAuth}>
           <div className="auth-card-brand">

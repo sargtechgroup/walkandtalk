@@ -158,3 +158,5 @@ button { cursor: pointer; }
   .auth-card label{gap:4px}
   .auth-card input{height:42px}
 }
+.auth-feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}.auth-feature-grid>div{border:1px solid rgba(255,255,255,.12);border-radius:14px;background:rgba(255,255,255,.06);padding:12px}.auth-feature-grid strong{display:block;margin-bottom:7px;color:white;font-size:12px}.auth-feature-grid ul{margin:0;padding-left:16px;color:#cbd5e1;font-size:10px;line-height:1.55}.auth-feature-grid li{margin:2px 0}
+@media(max-width:780px){.auth-feature-grid{display:none}}
