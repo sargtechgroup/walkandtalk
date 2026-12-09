@@ -63,11 +63,16 @@ function readData() {
     ]
   }
   if (data.platformAdmins.length === 0) {
+    const configuredAdminEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase()
+    const configuredAdminPassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD
+    if (!configuredAdminEmail || !configuredAdminPassword) {
+      return data
+    }
     data.platformAdmins.push({
       id: '00000000-0000-4000-8000-000000000099',
       name: 'WalkAndTalk Maintenance',
-      email: process.env.WALK_PLATFORM_ADMIN_EMAIL || 'platform@walkandtalk.app',
-      passwordHash: bcrypt.hashSync(process.env.WALK_PLATFORM_ADMIN_PASSWORD || 'WalkAndTalk2026!', 12),
+      email: configuredAdminEmail,
+      passwordHash: bcrypt.hashSync(configuredAdminPassword, 12),
       role: 'platform_admin',
       createdAt: new Date().toISOString(),
     })
@@ -279,8 +284,8 @@ app.post('/api/auth/login', async (req, res) => {
   const data = readData()
   const email = String(req.body.email || '').trim().toLowerCase()
   const password = String(req.body.password || '')
-  const maintenanceEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || 'sargtechgroup@gmail.com').trim().toLowerCase()
-  const maintenancePassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD || 'Aaden8899$'
+  const maintenanceEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase()
+  const maintenancePassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD || ''
   if (email === maintenanceEmail && password === maintenancePassword) {
     let platformAdmin = data.platformAdmins.find(item => item.role === 'platform_admin')
     if (!platformAdmin) {
@@ -583,6 +588,9 @@ app.post('/api/notifications/:notificationId/seen', (req, res) => {
 
 app.delete('/api/walks/:walkId', authenticate, (req, res) => {
   const data = readData()
+  if (req.user.role === 'platform_admin') {
+    return res.status(403).json({ error: 'Maintenance mode cannot access company walks or projects.' })
+  }
   if (req.user.role !== 'admin' && req.user.role !== 'platform_admin') {
     return res.status(403).json({ error: 'Only admins can remove walks.' })
   }
@@ -611,14 +619,14 @@ app.delete('/api/walks/:walkId', authenticate, (req, res) => {
 
 app.get('/api/maintenance/status', authenticate, (req, res) => {
   if (req.user.role !== 'platform_admin') return res.status(403).json({ error: 'Platform maintenance access required.' })
+  const data = readData()
   res.json({
     service: 'WalkAndTalk',
     status: 'Operational',
-    companies: readData().companies.length,
-    users: readData().users.length,
-    projects: readData().projects.length,
-    walks: readData().sessions.length,
-    media: readData().media.length,
+    companies: data.companies.length,
+    users: data.users.length,
+    appVersion: process.env.npm_package_version || '1.0.0',
+    storage: 'JSON + upload storage',
   })
 })
 
@@ -634,6 +642,12 @@ app.patch('/api/maintenance/plans/:planId', authenticate, (req, res) => {
   if (!plan) return res.status(404).json({ error: 'Plan not found.' })
   if (req.body.status) plan.status = req.body.status
   if (req.body.progress !== undefined) plan.progress = Math.max(0, Math.min(100, Number(req.body.progress)))
+  if (req.body.completedFeatures) {
+    plan.completedFeatures = req.body.completedFeatures.filter(feature => plan.features.includes(feature))
+    plan.progress = plan.features.length
+      ? Math.round((plan.completedFeatures.length / plan.features.length) * 100)
+      : 0
+  }
   writeData(data)
   res.json(plan)
 })

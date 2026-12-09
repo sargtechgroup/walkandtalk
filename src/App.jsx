@@ -629,6 +629,11 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (authUser?.platformRole !== 'platform_admin') return
+    openMaintenance()
+  }, [authUser?.platformRole])
+
   const generateWalkReport = () => {
     if (!sessionId) {
       setError('Select a walk before generating a report.')
@@ -702,6 +707,74 @@ export default function App() {
     setComment('')
     setMarker(null)
     await openWalk(sessionId)
+  }
+
+  if (authToken && authUser?.platformRole === 'platform_admin') {
+    return (
+      <div className="platform-maintenance">
+        <header className="maintenance-topbar">
+          <div className="maintenance-brand"><div>W</div><strong>WalkAndTalk Maintenance</strong></div>
+          <button type="button" onClick={logout}>Sign out</button>
+        </header>
+        <main className="maintenance-console">
+          <aside className="maintenance-nav">
+            <strong>Platform</strong>
+            <button className="active">Overview</button>
+            <button>Companies</button>
+            <button>Users</button>
+            <button>Feature plans</button>
+          </aside>
+          <section className="maintenance-content">
+            <h1>Platform maintenance</h1>
+            {maintenanceStatus && (
+              <div className="maintenance-status-grid">
+                <div><span>Status</span><strong>{maintenanceStatus.status}</strong></div>
+                <div><span>Companies</span><strong>{maintenanceStatus.companies}</strong></div>
+                <div><span>Users</span><strong>{maintenanceStatus.users}</strong></div>
+                <div><span>Storage</span><strong>{maintenanceStatus.storage || 'JSON files'}</strong></div>
+              </div>
+            )}
+            <h2>Implementation plans</h2>
+            <div className="maintenance-plan-list">
+              {maintenancePlans.map(plan => {
+                const completedFeatures = plan.completedFeatures || []
+                return (
+                  <div className="maintenance-plan" key={plan.id}>
+                    <div>
+                      <strong>{plan.name}</strong>
+                      <select value={plan.status} onChange={event => updateMaintenancePlan(plan.id, { status: event.target.value })}>
+                        <option value="available">Available</option>
+                        <option value="testing">Testing</option>
+                        <option value="planned">Planned</option>
+                      </select>
+                    </div>
+                    <div className="maintenance-progress"><span>{plan.progress}% complete</span></div>
+                    <ul>
+                      {plan.features.map(feature => {
+                        const checked = completedFeatures.includes(feature)
+                        return (
+                          <li key={feature}>
+                            <label>
+                              <input type="checkbox" checked={checked} onChange={() => {
+                                const next = checked
+                                  ? completedFeatures.filter(item => item !== feature)
+                                  : [...completedFeatures, feature]
+                                updateMaintenancePlan(plan.id, { completedFeatures: next })
+                              }} />
+                              <span>{feature}</span>
+                            </label>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        </main>
+      </div>
+    )
   }
 
   if (!authToken) {
@@ -1243,9 +1316,7 @@ export default function App() {
                 <div><span>Status</span><strong>{maintenanceStatus.status}</strong></div>
                 <div><span>Companies</span><strong>{maintenanceStatus.companies}</strong></div>
                 <div><span>Users</span><strong>{maintenanceStatus.users}</strong></div>
-                <div><span>Projects</span><strong>{maintenanceStatus.projects}</strong></div>
-                <div><span>Walks</span><strong>{maintenanceStatus.walks}</strong></div>
-                <div><span>Media</span><strong>{maintenanceStatus.media}</strong></div>
+                <div><span>Storage</span><strong>{maintenanceStatus.storage || 'JSON files'}</strong></div>
               </div>
             )}
             <div className="maintenance-plan-list">
@@ -1259,11 +1330,26 @@ export default function App() {
                       <option value="planned">Planned</option>
                     </select>
                   </div>
-                  <div className="maintenance-progress">
-                    <input type="range" min="0" max="100" value={plan.progress} onChange={event => updateMaintenancePlan(plan.id, { progress: Number(event.target.value) })} />
-                    <span>{plan.progress}%</span>
-                  </div>
-                  <ul>{plan.features.map(feature => <li key={feature}>{feature}</li>)}</ul>
+                  <div className="maintenance-progress"><span>{plan.progress}% complete</span></div>
+                  <ul>
+                    {plan.features.map(feature => {
+                      const completedFeatures = plan.completedFeatures || []
+                      const checked = completedFeatures.includes(feature)
+                      return (
+                        <li key={feature}>
+                          <label>
+                            <input type="checkbox" checked={checked} onChange={() => {
+                              const next = checked
+                                ? completedFeatures.filter(item => item !== feature)
+                                : [...completedFeatures, feature]
+                              updateMaintenancePlan(plan.id, { completedFeatures: next })
+                            }} />
+                            <span>{feature}</span>
+                          </label>
+                        </li>
+                      )
+                    })}
+                  </ul>
                 </div>
               ))}
             </div>
