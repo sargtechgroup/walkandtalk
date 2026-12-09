@@ -265,7 +265,7 @@ export default function App() {
           method: 'POST',
           headers: authHeaders,
         })
-        if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
           clearAuthSession()
           return
         }
@@ -282,6 +282,11 @@ export default function App() {
     const interval = window.setInterval(refreshSession, 15 * 60 * 1000)
     return () => window.clearInterval(interval)
   }, [authToken])
+  useEffect(() => {
+    if (!isLoading) return undefined
+    const timeout = window.setTimeout(() => setIsLoading(false), 12 * 1000)
+    return () => window.clearTimeout(timeout)
+  }, [isLoading])
   useEffect(() => {
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     if (!activeCompanyId) return
@@ -906,7 +911,11 @@ export default function App() {
         setMeasurements(data.measurements || [])
         setTranslations(data.translations || [])
       })
-      .catch(err => setError(err.message))
+      .catch(err => {
+        if (err.message === 'Session expired. Please sign in again.') {
+          setError(err.message)
+        }
+      })
   }, [authToken, authUser?.companyId, authCompany?.id, companyInviteId])
 
   useEffect(() => {
