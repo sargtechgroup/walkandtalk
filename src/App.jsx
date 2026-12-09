@@ -1,6 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 
+function formatRecordedDate(dateValue) {
+  const date = dateValue ? new Date(dateValue) : new Date()
+  const month = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(date)
+  const day = String(date.getDate()).padStart(2, '0')
+  const year = date.getFullYear()
+  return `${month} ${day} ${year}`
+}
+
+function getCurrentLocation() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) {
+      resolve(null)
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      position => resolve({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy: position.coords.accuracy,
+      }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    )
+  })
+}
+
+function formatLocation(item) {
+  if (item.latitude == null || item.longitude == null) return 'Location not recorded'
+  return `${Number(item.latitude).toFixed(6)}, ${Number(item.longitude).toFixed(6)}`
+}
+
 export default function App() {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
@@ -145,7 +176,7 @@ export default function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        title: `Walk ${new Date().toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}`,
+        title: `Walk recorded ${formatRecordedDate(new Date())}`,
       }),
     })
     if (!response.ok) {
@@ -168,6 +199,12 @@ export default function App() {
     form.append('file', blob, `${type}-${Date.now()}.${type === 'video' ? 'webm' : 'jpg'}`)
     form.append('type', type)
     form.append('name', type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`)
+    const location = await getCurrentLocation()
+    if (location) {
+      form.append('latitude', String(location.latitude))
+      form.append('longitude', String(location.longitude))
+      form.append('locationAccuracy', String(location.accuracy))
+    }
     const response = await fetch(`/api/walks/${sessionId}/media`, {
       method: 'POST',
       body: form,
@@ -281,7 +318,7 @@ export default function App() {
               onClick={() => openWalk(item.id)}
             >
               <strong>{item.title}</strong>
-              <span>{item.mediaCount || 0} captures</span>
+              <span>{formatRecordedDate(item.createdAt)} · {item.mediaCount || 0} captures</span>
             </button>
           ))}
           {sessions.length === 0 && <p className="empty">No walks yet. Start a new walk for this project.</p>}
@@ -320,6 +357,7 @@ export default function App() {
                           >
                             <video src={item.url} controls preload="metadata" />
                             <span>{item.name} · {item.comments?.length || 0}</span>
+                            <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
                           </button>
                         ))}
                       </div>
@@ -337,6 +375,7 @@ export default function App() {
                           >
                             <img src={item.url} alt={item.name} />
                             <span>{item.name} · {item.comments?.length || 0}</span>
+                            <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
                           </button>
                         ))}
                       </div>
@@ -360,6 +399,7 @@ export default function App() {
                         >
                           <video src={item.url} controls preload="metadata" />
                           <span>{item.name}</span>
+                          <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
                         </button>
                       ))}
                     </div>
@@ -378,6 +418,7 @@ export default function App() {
                         >
                           <img src={item.url} alt={item.name} />
                           <span>{item.name}</span>
+                          <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
                         </button>
                       ))}
                     </div>
@@ -416,6 +457,10 @@ export default function App() {
                   <span key={item.id} className="marker" style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}>{index + 1}</span>
                 ))}
                 {marker && <span className="marker pending" style={{ left: `${marker.x * 100}%`, top: `${marker.y * 100}%` }} />}
+              </div>
+              <div className="capture-details">
+                <strong>{formatRecordedDate(selectedCapture.capturedAt || selectedCapture.createdAt)}</strong>
+                <span>{formatLocation(selectedCapture)}</span>
               </div>
 
               <form onSubmit={addComment} className="comment-form">

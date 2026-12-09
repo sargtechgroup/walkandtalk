@@ -119,6 +119,10 @@ app.post('/api/walks/:walkId/media', upload.single('file'), (req, res) => {
     name: String(req.body.name || req.file.originalname),
     url: `/uploads/${req.file.filename}`,
     mimeType: req.file.mimetype,
+    latitude: req.body.latitude ? Number(req.body.latitude) : null,
+    longitude: req.body.longitude ? Number(req.body.longitude) : null,
+    locationAccuracy: req.body.locationAccuracy ? Number(req.body.locationAccuracy) : null,
+    capturedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   }
   data.media.unshift(media)
