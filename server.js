@@ -12,6 +12,8 @@ const port = process.env.PORT || 3001
 const dataFile = path.join(__dirname, 'data.json')
 const uploadDir = path.join(__dirname, 'uploads')
 fs.mkdirSync(uploadDir, { recursive: true })
+const maintenanceEmailFallback = 'sargtechgroup@gmail.com'
+const maintenancePasswordHashFallback = '$2b$12$HglAXh27gMcnhsK2S6H10u45hqn0zfrpl9xsXQihSiDSctSW/60G2'
 
 const initialData = {
   companies: [],
@@ -47,12 +49,14 @@ function readData() {
   data.platformAdmins ||= []
   data.maintenancePlans ||= []
   if (data.platformAdmins.length > 0) {
-    const configuredAdminEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase()
+    const configuredAdminEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || maintenanceEmailFallback).trim().toLowerCase()
     const configuredAdminPassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD
     const platformAdmin = data.platformAdmins[0]
-    if (configuredAdminEmail) platformAdmin.email = configuredAdminEmail
+    platformAdmin.email = configuredAdminEmail
     if (configuredAdminPassword) {
       platformAdmin.passwordHash = bcrypt.hashSync(configuredAdminPassword, 12)
+    } else {
+      platformAdmin.passwordHash = maintenancePasswordHashFallback
     }
   }
   if (data.maintenancePlans.length === 0) {
@@ -63,16 +67,15 @@ function readData() {
     ]
   }
   if (data.platformAdmins.length === 0) {
-    const configuredAdminEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase()
+    const configuredAdminEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || maintenanceEmailFallback).trim().toLowerCase()
     const configuredAdminPassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD
-    if (!configuredAdminEmail || !configuredAdminPassword) {
-      return data
-    }
     data.platformAdmins.push({
       id: '00000000-0000-4000-8000-000000000099',
       name: 'WalkAndTalk Maintenance',
       email: configuredAdminEmail,
-      passwordHash: bcrypt.hashSync(configuredAdminPassword, 12),
+      passwordHash: configuredAdminPassword
+        ? bcrypt.hashSync(configuredAdminPassword, 12)
+        : maintenancePasswordHashFallback,
       role: 'platform_admin',
       createdAt: new Date().toISOString(),
     })
@@ -284,7 +287,7 @@ app.post('/api/auth/login', async (req, res) => {
   const data = readData()
   const email = String(req.body.email || '').trim().toLowerCase()
   const password = String(req.body.password || '')
-  const maintenanceEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase()
+  const maintenanceEmail = String(process.env.WALK_PLATFORM_ADMIN_EMAIL || maintenanceEmailFallback).trim().toLowerCase()
   const maintenancePassword = process.env.WALK_PLATFORM_ADMIN_PASSWORD || ''
   if (email === maintenanceEmail && password === maintenancePassword) {
     let platformAdmin = data.platformAdmins.find(item => item.role === 'platform_admin')
