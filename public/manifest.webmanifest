@@ -3,7 +3,7 @@
   "short_name": "WalkAndTalk",
   "description": "Photo and video field capture with marked project comments",
   "start_url": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "portrait",
   "background_color": "#eef2f6",
   "theme_color": "#111827",

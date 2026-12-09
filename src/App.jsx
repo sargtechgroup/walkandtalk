@@ -169,7 +169,8 @@ export default function App() {
   const [notifications, setNotifications] = useState([])
   const [showNotifications, setShowNotifications] = useState(false)
   const [showCommentDrawer, setShowCommentDrawer] = useState(true)
-  const [pwaView, setPwaView] = useState('map')
+  const [pwaView, setPwaView] = useState('camera')
+  const [pwaMenuOpen, setPwaMenuOpen] = useState(false)
   const [authToken, setAuthToken] = useState(() => {
     const savedToken = localStorage.getItem('walk-token') || ''
     if (!savedToken.includes('.')) {
@@ -450,6 +451,11 @@ export default function App() {
       setError(`Camera unavailable: ${err.message}`)
     }
   }
+
+  useEffect(() => {
+    if (!isInstalledApp || pwaView !== 'camera' || cameraOn) return
+    startCamera()
+  }, [isInstalledApp, pwaView, cameraOn])
 
   const createProject = async event => {
     event.preventDefault()
@@ -1071,7 +1077,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'} ${!isInstalledApp && !sessionId ? 'map-active' : ''}`}>
+    <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'} ${isInstalledApp && pwaView === 'camera' ? 'pwa-camera-active' : ''} ${isInstalledApp && pwaMenuOpen ? 'pwa-menu-open' : ''} ${!isInstalledApp && !sessionId ? 'map-active' : ''}`}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">W</div>
@@ -1171,6 +1177,50 @@ export default function App() {
       </nav>
 
       {error && <div className="error">{error}</div>}
+
+      {isInstalledApp && pwaMenuOpen && (
+        <div className="pwa-menu" onMouseDown={event => event.target === event.currentTarget && setPwaMenuOpen(false)}>
+          <div className="pwa-menu-sheet">
+            <div className="pwa-menu-heading">
+              <div>
+                <span>{authCompany?.name || 'WalkAndTalk'}</span>
+                <strong>{authUser?.name || authUser?.email}</strong>
+              </div>
+              <button type="button" onClick={() => setPwaMenuOpen(false)}>Close</button>
+            </div>
+            <div className="pwa-menu-project">
+              <label>Project</label>
+              <select value={projectId} onChange={event => {
+                setProjectId(event.target.value)
+                setSessionId('')
+                setCaptures([])
+                setSelectedCapture(null)
+              }}>
+                {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
+              </select>
+            </div>
+            <div className="pwa-menu-actions">
+              <button type="button" onClick={() => { setPwaView('camera'); setPwaMenuOpen(false) }}><span>C</span>Camera</button>
+              <button type="button" onClick={() => { setPwaView('captures'); setPwaMenuOpen(false) }}><span>P</span>Captures</button>
+              <button type="button" onClick={() => { setPwaView('map'); setPwaMenuOpen(false) }}><span>M</span>Map</button>
+              <button type="button" onClick={() => { setShowFeatureHub(true); setPwaMenuOpen(false) }}><span>F</span>Features</button>
+              <button type="button" onClick={() => { setShowProjectModal(true); setPwaMenuOpen(false) }}><span>+</span>New project</button>
+              {sessionId && <button type="button" onClick={() => { generateWalkReport(); setPwaMenuOpen(false) }}><span>R</span>Report</button>}
+              {authUser?.role === 'admin' && <button type="button" onClick={() => { setShowUserModal(true); setPwaMenuOpen(false) }}><span>U</span>Add user</button>}
+              <button type="button" onClick={logout}><span>X</span>Sign out</button>
+            </div>
+            <div className="pwa-menu-walks">
+              <div><strong>Walks</strong><button type="button" onClick={createSession} disabled={!project}>+ New</button></div>
+              {sessions.map(item => (
+                <button type="button" key={item.id} className={sessionId === item.id ? 'active' : ''} onClick={() => { openWalk(item.id); setPwaMenuOpen(false) }}>
+                  <strong>{item.title}</strong>
+                  <span>{item.mediaCount || 0} captures</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="workspace">
         <aside className="feature-sidebar">
@@ -1813,6 +1863,16 @@ export default function App() {
             </div>
           </form>
         </div>
+      )}
+      {isInstalledApp && (
+        <button
+          type="button"
+          className="pwa-bottom-menu"
+          onClick={() => setPwaMenuOpen(current => !current)}
+          aria-label="Open WalkAndTalk menu"
+        >
+          W
+        </button>
       )}
     </div>
   )
