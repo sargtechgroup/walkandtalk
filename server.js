@@ -142,7 +142,8 @@ const upload = multer({
 
 const authTokens = new Map()
 
-const authSecret = process.env.WALK_AUTH_SECRET || 'walk-and-talk-local-development-secret'
+const authSecret = process.env.WALK_AUTH_SECRET
+  || 'walk-and-talk-persistent-auth-secret-v1'
 
 function base64UrlEncode(value) {
   return Buffer.from(value).toString('base64')
@@ -368,6 +369,21 @@ app.post('/api/auth/login', async (req, res) => {
   user.activeTokens.push(token)
   writeData(data)
   res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId }, company })
+})
+
+app.post('/api/auth/refresh', authenticate, (req, res) => {
+  const token = createAuthToken(req.user.id)
+  authTokens.set(token, req.user.id)
+  if (req.user.role !== 'platform_admin') {
+    const data = readData()
+    const user = data.users.find(item => item.id === req.user.id)
+    if (user) {
+      user.activeTokens ||= []
+      user.activeTokens.push(token)
+      writeData(data)
+    }
+  }
+  res.json({ token })
 })
 
 app.post('/api/auth/users', authenticate, async (req, res) => {

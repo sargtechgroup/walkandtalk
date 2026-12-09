@@ -163,6 +163,7 @@ export default function App() {
   const [marker, setMarker] = useState(null)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [captureStatus, setCaptureStatus] = useState('')
   const [showProjectModal, setShowProjectModal] = useState(false)
   const [newProject, setNewProject] = useState({ name: '', number: '', location: '' })
   const [installPrompt, setInstallPrompt] = useState(null)
@@ -256,6 +257,31 @@ export default function App() {
     setCaptures([])
     setSelectedCapture(null)
   }
+  useEffect(() => {
+    if (!authToken) return undefined
+    const refreshSession = async () => {
+      try {
+        const response = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          headers: authHeaders,
+        })
+        if (!response.ok) {
+          clearAuthSession()
+          return
+        }
+        const data = await response.json()
+        if (data.token) {
+          localStorage.setItem('walk-token', data.token)
+          setAuthToken(data.token)
+        }
+      } catch {
+        // The next authenticated request will report connection or session status.
+      }
+    }
+    refreshSession()
+    const interval = window.setInterval(refreshSession, 15 * 60 * 1000)
+    return () => window.clearInterval(interval)
+  }, [authToken])
   useEffect(() => {
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     if (!activeCompanyId) return
@@ -666,6 +692,8 @@ export default function App() {
         localStorage.setItem('walk-offline-queue', JSON.stringify(next.map(item => ({ ...item, blob: null }))))
         return next
       })
+      setCaptureStatus(type === 'video' ? 'Video captured offline. It will sync.' : 'Photo taken offline. It will sync.')
+      window.setTimeout(() => setCaptureStatus(''), 2600)
       setError('Captured offline. It will sync automatically when connection returns.')
       return
     }
@@ -684,6 +712,8 @@ export default function App() {
       setError((await response.json()).error || 'Could not submit media.')
       return
     }
+    setCaptureStatus(type === 'video' ? 'Video captured and saved.' : 'Photo taken and saved.')
+    window.setTimeout(() => setCaptureStatus(''), 2600)
     await openWalk(targetSessionId)
   }
 
@@ -1094,6 +1124,7 @@ export default function App() {
             <div className="loading-w">W</div>
           </div>
         )}
+        {captureStatus && <div className="capture-status" role="status">{captureStatus}</div>}
         <div className="auth-orb auth-orb-one" />
         <div className="auth-orb auth-orb-two" />
         <div className="auth-hero">
