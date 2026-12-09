@@ -1,0 +1,399 @@
+import { useEffect, useRef, useState } from 'react'
+import './App.css'
+
+export default function App() {
+  const videoRef = useRef(null)
+  const streamRef = useRef(null)
+  const recorderRef = useRef(null)
+  const chunksRef = useRef([])
+
+  const [projects, setProjects] = useState([])
+  const [projectId, setProjectId] = useState('')
+  const [sessions, setSessions] = useState([])
+  const [sessionId, setSessionId] = useState('')
+  const [captures, setCaptures] = useState([])
+  const [selectedCapture, setSelectedCapture] = useState(null)
+  const [cameraOn, setCameraOn] = useState(false)
+  const [recording, setRecording] = useState(false)
+  const [comment, setComment] = useState('')
+  const [marker, setMarker] = useState(null)
+  const [error, setError] = useState('')
+  const [showProjectModal, setShowProjectModal] = useState(false)
+  const [newProject, setNewProject] = useState({ name: '', number: '', location: '' })
+  const [installPrompt, setInstallPrompt] = useState(null)
+  const [isInstalledApp, setIsInstalledApp] = useState(() =>
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.navigator.standalone === true
+  )
+
+  const project = projects.find(item => item.id === projectId)
+
+  useEffect(() => {
+    const loadProjects = async () => {
+      try {
+        const response = await fetch('/api/projects')
+        if (!response.ok) return
+        const loaded = await response.json()
+        setProjects(loaded)
+        setProjectId(current => current || loaded[0]?.id || '')
+      } catch {
+        setError('Could not load projects.')
+      }
+    }
+    loadProjects()
+  }, [])
+
+  useEffect(() => {
+    if (!projectId) {
+      setSessions([])
+      return
+    }
+    const loadSessions = async () => {
+      try {
+        const response = await fetch(`/api/projects/${projectId}/walks`)
+        if (response.ok) setSessions(await response.json())
+      } catch {
+        setError('Could not load walks.')
+      }
+    }
+    loadSessions()
+  }, [projectId])
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach(track => track.stop())
+  }, [])
+
+  useEffect(() => {
+    const handleInstallPrompt = event => {
+      event.preventDefault()
+      setInstallPrompt(event)
+    }
+    const handleAppInstalled = () => {
+      setInstallPrompt(null)
+      setIsInstalledApp(true)
+    }
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt)
+    window.addEventListener('appinstalled', handleAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
+      window.removeEventListener('appinstalled', handleAppInstalled)
+    }
+  }, [])
+
+  const installApp = async () => {
+    if (!installPrompt) return
+    installPrompt.prompt()
+    await installPrompt.userChoice
+    setInstallPrompt(null)
+  }
+
+  const startCamera = async () => {
+    setError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: true,
+      })
+      streamRef.current = stream
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        await videoRef.current.play()
+      }
+      setCameraOn(true)
+    } catch (err) {
+      setError(`Camera unavailable: ${err.message}`)
+    }
+  }
+
+  const createProject = async event => {
+    event.preventDefault()
+    if (!newProject.name.trim()) return
+    const response = await fetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newProject),
+    })
+    if (!response.ok) {
+      setError((await response.json()).error || 'Could not create project.')
+      return
+    }
+    const created = await response.json()
+    setProjects(current => [...current, created])
+    setProjectId(created.id)
+    setNewProject({ name: '', number: '', location: '' })
+    setShowProjectModal(false)
+  }
+
+  const openWalk = async walkId => {
+    const response = await fetch(`/api/walks/${walkId}`)
+    if (!response.ok) return
+    const data = await response.json()
+    setSessionId(walkId)
+    setCaptures(data.media || [])
+    setSelectedCapture((data.media || [])[0] || null)
+  }
+
+  const createSession = async () => {
+    if (!project) {
+      setError('Select or add a project first.')
+      return
+    }
+    const response = await fetch(`/api/projects/${project.id}/walks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: `Walk ${new Date().toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}`,
+      }),
+    })
+    if (!response.ok) {
+      setError((await response.json()).error || 'Could not create walk.')
+      return
+    }
+    const created = await response.json()
+    setSessions(current => [created, ...current])
+    setSessionId(created.id)
+    setCaptures([])
+    setSelectedCapture(null)
+  }
+
+  const addCapture = async (blob, type) => {
+    if (!sessionId) {
+      setError('Create or select a walk before capturing media.')
+      return
+    }
+    const form = new FormData()
+    form.append('file', blob, `${type}-${Date.now()}.${type === 'video' ? 'webm' : 'jpg'}`)
+    form.append('type', type)
+    form.append('name', type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`)
+    const response = await fetch(`/api/walks/${sessionId}/media`, {
+      method: 'POST',
+      body: form,
+    })
+    if (!response.ok) {
+      setError((await response.json()).error || 'Could not submit media.')
+      return
+    }
+    await openWalk(sessionId)
+  }
+
+  const takePhoto = () => {
+    if (!cameraOn || !videoRef.current) return
+    const canvas = document.createElement('canvas')
+    canvas.width = videoRef.current.videoWidth || 1280
+    canvas.height = videoRef.current.videoHeight || 720
+    canvas.getContext('2d').drawImage(videoRef.current, 0, 0, canvas.width, canvas.height)
+    canvas.toBlob(blob => blob && addCapture(blob, 'photo'), 'image/jpeg', 0.88)
+  }
+
+  const startRecording = () => {
+    if (!cameraOn || !streamRef.current) return
+    const mimeType = ['video/mp4', 'video/webm'].find(type => MediaRecorder.isTypeSupported(type))
+    const recorder = new MediaRecorder(streamRef.current, mimeType ? { mimeType } : undefined)
+    chunksRef.current = []
+    recorder.ondataavailable = event => event.data.size && chunksRef.current.push(event.data)
+    recorder.onstop = () => {
+      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'video/webm' })
+      addCapture(blob, 'video')
+    }
+    recorder.start(1000)
+    recorderRef.current = recorder
+    setRecording(true)
+  }
+
+  const stopRecording = () => {
+    recorderRef.current?.stop()
+    recorderRef.current = null
+    setRecording(false)
+  }
+
+  const markMedia = event => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setMarker({
+      x: (event.clientX - rect.left) / rect.width,
+      y: (event.clientY - rect.top) / rect.height,
+      videoTime: event.currentTarget.tagName === 'VIDEO' ? event.currentTarget.currentTime : null,
+    })
+  }
+
+  const addComment = async event => {
+    event.preventDefault()
+    if (!selectedCapture || !comment.trim()) return
+    const response = await fetch(`/api/walks/${sessionId}/media/${selectedCapture.id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+      text: comment.trim(),
+      x: marker?.x ?? null,
+      y: marker?.y ?? null,
+      videoTime: marker?.videoTime ?? null,
+      }),
+    })
+    if (!response.ok) {
+      setError((await response.json()).error || 'Could not add comment.')
+      return
+    }
+    setComment('')
+    setMarker(null)
+    await openWalk(sessionId)
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">W</div>
+          <div>
+            <strong>WalkAndTalk</strong>
+            <span>Work-site field capture</span>
+          </div>
+        </div>
+        <button className="primary" onClick={() => setShowProjectModal(true)}>+ New project</button>
+      </header>
+
+      <nav className="projectbar">
+        <label>Project</label>
+        <select value={projectId} onChange={event => {
+          setProjectId(event.target.value)
+          setSessionId('')
+          setCaptures([])
+          setSelectedCapture(null)
+        }}>
+          {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
+        </select>
+        {project?.location && <span className="location">{project.location}</span>}
+      </nav>
+
+      {error && <div className="error">{error}</div>}
+
+      <main className="workspace">
+        <aside className="sessions">
+          <div className="section-heading">
+            <h2>Walks</h2>
+            <button onClick={createSession} disabled={!project}>+ New walk</button>
+          </div>
+          {sessions.map(item => (
+            <button
+              key={item.id}
+              className={`session-item ${sessionId === item.id ? 'active' : ''}`}
+              onClick={() => openWalk(item.id)}
+            >
+              <strong>{item.title}</strong>
+              <span>{item.mediaCount || 0} captures</span>
+            </button>
+          ))}
+          {sessions.length === 0 && <p className="empty">No walks yet. Start a new walk for this project.</p>}
+        </aside>
+
+        <section className="capture">
+          {isInstalledApp ? (
+            <>
+              <div className="camera">
+                <video ref={videoRef} muted playsInline />
+                {!cameraOn && (
+                  <button className="start-camera" onClick={startCamera}>Start camera</button>
+                )}
+                {recording && <span className="recording">● Recording</span>}
+              </div>
+
+              <div className="controls">
+                <button className="capture-photo" onClick={takePhoto} disabled={!cameraOn} aria-label="Take photo">●</button>
+                {recording
+                  ? <button className="stop-video" onClick={stopRecording}>■</button>
+                  : <button className="capture-video" onClick={startRecording} disabled={!cameraOn}>●</button>}
+              </div>
+
+              {captures.length > 0 && (
+                <div className="captures">
+                  <h2>Captured media</h2>
+                  <div className="capture-grid">
+                    {captures.map(item => (
+                      <button
+                        key={item.id}
+                        className={`capture-thumb ${selectedCapture?.id === item.id ? 'active' : ''}`}
+                        onClick={() => { setSelectedCapture(item); setMarker(null) }}
+                      >
+                        {item.type === 'photo'
+                          ? <img src={item.url} alt={item.name} />
+                          : <video src={item.url} muted />}
+                        <span>{item.type === 'photo' ? 'Photo' : 'Video'} · {item.comments.length}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="install-view">
+              <div className="install-icon">W</div>
+              <h2>Download WalkAndTalk</h2>
+              <p>Use the installed app on iPhone, iPad, or Android to capture photos and videos and add marked comments.</p>
+              {installPrompt ? (
+                <button className="primary install-button" onClick={installApp}>Install app</button>
+              ) : (
+                <div className="install-instructions">
+                  <strong>iPhone / iPad</strong>
+                  <span>Open in Safari, tap Share, then Add to Home Screen.</span>
+                  <strong>Android</strong>
+                  <span>Open in Chrome, tap Menu, then Install app.</span>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        <aside className="comments">
+          {selectedCapture ? (
+            <>
+              <h2>Mark and comment</h2>
+              <div className="media-preview">
+                {selectedCapture.type === 'photo'
+                  ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
+                  : <video src={selectedCapture.url} controls onClick={markMedia} />}
+                {selectedCapture.comments.map((item, index) => item.x != null && item.y != null && (
+                  <span key={item.id} className="marker" style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}>{index + 1}</span>
+                ))}
+                {marker && <span className="marker pending" style={{ left: `${marker.x * 100}%`, top: `${marker.y * 100}%` }} />}
+              </div>
+
+              <form onSubmit={addComment} className="comment-form">
+                <textarea value={comment} onChange={event => setComment(event.target.value)} placeholder="Comment on the selected item…" />
+                {marker && <small>{marker.videoTime != null ? `Video marker: ${marker.videoTime.toFixed(1)}s` : 'Item marked on photo'}</small>}
+                <button className="primary" type="submit" disabled={!comment.trim()}>Add comment</button>
+              </form>
+
+              <div className="comment-list">
+                {selectedCapture.comments.map((item, index) => (
+                  <div key={item.id} className="comment-item">
+                    <span>{index + 1}</span>
+                    <div>
+                      <strong>{item.text}</strong>
+                      {item.videoTime != null && <small>{item.videoTime.toFixed(1)} seconds</small>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="empty-comment">Capture or select media to add marked comments.</div>
+          )}
+        </aside>
+      </main>
+
+      {showProjectModal && (
+        <div className="modal-backdrop" onMouseDown={() => setShowProjectModal(false)}>
+          <form className="modal" onSubmit={createProject} onMouseDown={event => event.stopPropagation()}>
+            <h2>Add project</h2>
+            <label>Project name<input required value={newProject.name} onChange={event => setNewProject({ ...newProject, name: event.target.value })} /></label>
+            <label>Project number<input value={newProject.number} onChange={event => setNewProject({ ...newProject, number: event.target.value })} /></label>
+            <label>Location<input value={newProject.location} onChange={event => setNewProject({ ...newProject, location: event.target.value })} /></label>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setShowProjectModal(false)}>Cancel</button>
+              <button className="primary" type="submit">Add project</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  )
+}
