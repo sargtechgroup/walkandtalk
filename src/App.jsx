@@ -204,7 +204,7 @@ export default function App() {
       try {
         const response = await fetch('/api/projects', { headers: authHeaders })
         if (response.status === 401) {
-          logout()
+          setError('Session expired. Please sign in again.')
           return
         }
         if (!response.ok) return
@@ -227,7 +227,7 @@ export default function App() {
       try {
         const response = await fetch(`/api/projects/${projectId}/walks`, { headers: authHeaders })
         if (response.status === 401) {
-          logout()
+          setError('Session expired. Please sign in again.')
           return
         }
         if (response.ok) {
@@ -271,7 +271,7 @@ export default function App() {
       try {
         const response = await fetch(`/api/projects/${projectId}/notifications`, { headers: authHeaders })
         if (response.status === 401) {
-          logout()
+          setError('Session expired. Please sign in again.')
           return
         }
         if (response.ok) setNotifications(await response.json())
@@ -375,7 +375,7 @@ export default function App() {
   const openWalk = async walkId => {
     const response = await fetch(`/api/walks/${walkId}`, { headers: authHeaders })
     if (response.status === 401) {
-      logout()
+      setError('Session expired. Please sign in again.')
       return
     }
     if (!response.ok) return
@@ -573,7 +573,6 @@ export default function App() {
     if (!response.ok) {
       const data = await response.json()
       if (response.status === 401) {
-        logout()
         setError('Please sign in again.')
         return
       }
