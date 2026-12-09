@@ -531,7 +531,7 @@ export default function App() {
   const createSession = async () => {
     if (!project) {
       setError('Select or add a project first.')
-      return
+      return null
     }
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     const response = await fetch(`/api/projects/${project.id}/walks${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
@@ -543,19 +543,54 @@ export default function App() {
     })
     if (!response.ok) {
       setError((await response.json()).error || 'Could not create walk.')
-      return
+      return null
     }
     const created = await response.json()
     setSessions(current => [created, ...current])
     setSessionId(created.id)
     setCaptures([])
     setSelectedCapture(null)
+    return created
   }
 
   const addCapture = async (blob, type) => {
-    if (!sessionId) {
-      setError('Create or select a walk before capturing media.')
-      return
+    let targetSessionId = sessionId
+    if (!targetSessionId) {
+      const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+      let targetProject = project
+      if (!targetProject) {
+        const projectResponse = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: `Field Project ${formatRecordedDate(new Date())}`,
+            number: '',
+            location: '',
+          }),
+        })
+        if (!projectResponse.ok) {
+          setError('Could not create a project for this capture.')
+          return
+        }
+        targetProject = await projectResponse.json()
+        setProjects(current => [targetProject, ...current])
+        setProjectId(targetProject.id)
+      }
+      const walkResponse = await fetch(`/api/projects/${targetProject.id}/walks${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: `Walk recorded ${formatRecordedDate(new Date())}` }),
+      })
+      if (!walkResponse.ok) {
+        setError('Could not create a walk for this capture.')
+        return
+      }
+      const createdWalk = await walkResponse.json()
+      setSessions(current => [createdWalk, ...current])
+      setSessionId(createdWalk.id)
+      setCaptures([])
+      setSelectedCapture(null)
+      targetSessionId = createdWalk.id
     }
     const form = new FormData()
     form.append('file', blob, `${type}-${Date.now()}.${type === 'video' ? 'webm' : 'jpg'}`)
@@ -590,7 +625,7 @@ export default function App() {
       return
     }
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
-    const response = await fetch(`/api/walks/${sessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+    const response = await fetch(`/api/walks/${targetSessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
       method: 'POST',
       headers: authHeaders,
       body: form,
@@ -599,7 +634,7 @@ export default function App() {
       setError((await response.json()).error || 'Could not submit media.')
       return
     }
-    await openWalk(sessionId)
+    await openWalk(targetSessionId)
   }
 
   const takePhoto = () => {
