@@ -152,6 +152,16 @@ export default function App() {
   const [companyInviteName, setCompanyInviteName] = useState('')
   const [showUserModal, setShowUserModal] = useState(false)
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'member' })
+  const [showFeatureHub, setShowFeatureHub] = useState(false)
+  const [checklist, setChecklist] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('walk-checklist') || '[]')
+    } catch {
+      return []
+    }
+  })
+  const [proposalText, setProposalText] = useState(() => localStorage.getItem('walk-proposal') || '')
+  const [checklistText, setChecklistText] = useState('')
   const [isInstalledApp, setIsInstalledApp] = useState(() =>
     window.matchMedia('(display-mode: standalone)').matches ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
@@ -590,6 +600,53 @@ export default function App() {
     setNewUser({ name: '', email: '', password: '', role: 'member' })
   }
 
+  const generateWalkReport = () => {
+    if (!sessionId) {
+      setError('Select a walk before generating a report.')
+      return
+    }
+    const reportDate = new Date().toLocaleString()
+    const lines = [
+      'WalkAndTalk Job Report',
+      `Project: ${project?.name || 'Unknown project'}`,
+      `Project number: ${project?.number || 'N/A'}`,
+      `Location: ${project?.location || 'N/A'}`,
+      `Generated: ${reportDate}`,
+      '',
+      'Captures:',
+      ...captures.map((item, index) => {
+        const comments = (item.comments || []).map(comment => `  - ${comment.text}`).join('\n')
+        return `${index + 1}. ${item.type.toUpperCase()} - ${item.name}\n  ${formatLocation(item)}\n${comments}`
+      }),
+    ]
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `Walk-${sessionId}-report.txt`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const toggleChecklistItem = index => {
+    setChecklist(current => {
+      const next = current.map((item, itemIndex) => itemIndex === index ? { ...item, done: !item.done } : item)
+      localStorage.setItem('walk-checklist', JSON.stringify(next))
+      return next
+    })
+  }
+
+  const addChecklistItem = event => {
+    event.preventDefault()
+    if (!checklistText.trim()) return
+    setChecklist(current => {
+      const next = [...current, { id: String(Date.now()), text: checklistText.trim(), done: false }]
+      localStorage.setItem('walk-checklist', JSON.stringify(next))
+      return next
+    })
+    setChecklistText('')
+  }
+
   const addComment = async event => {
     event.preventDefault()
     if (!selectedCapture || !comment.trim()) return
@@ -754,6 +811,8 @@ export default function App() {
               Copy invite link
             </button>
           )}
+          <button type="button" className="feature-hub-button" onClick={() => setShowFeatureHub(true)}>Features</button>
+          {sessionId && <button type="button" className="report-button" onClick={generateWalkReport}>Report</button>}
           <button
             type="button"
             className={`notification-button ${notifications.length > 0 ? 'unread' : ''}`}
@@ -1135,6 +1194,84 @@ export default function App() {
               <button className="primary" type="submit">Add project</button>
             </div>
           </form>
+        </div>
+      )}
+      {showFeatureHub && (
+        <div className="modal-backdrop" onMouseDown={() => setShowFeatureHub(false)}>
+          <div className="feature-modal" onMouseDown={event => event.stopPropagation()}>
+            <div className="feature-modal-header">
+              <div>
+                <span>WalkAndTalk features</span>
+                <h2>Field tools</h2>
+              </div>
+              <button type="button" onClick={() => setShowFeatureHub(false)}>Close</button>
+            </div>
+            <div className="feature-modal-grid">
+              <div className="feature-card">
+                <span className="feature-status available">Available</span>
+                <h3>Job reports</h3>
+                <p>Create a downloadable report from the selected walk and all marked comments.</p>
+                <button type="button" className="primary" onClick={generateWalkReport} disabled={!sessionId}>Generate report</button>
+              </div>
+              <div className="feature-card">
+                <span className="feature-status testing">Testing</span>
+                <h3>Workflows & checklists</h3>
+                <form onSubmit={addChecklistItem} className="feature-checklist-form">
+                  <input value={checklistText} onChange={event => setChecklistText(event.target.value)} placeholder="Add checklist item" />
+                  <button type="submit">Add</button>
+                </form>
+                <div className="feature-checklist">
+                  {checklist.map((item, index) => (
+                    <label key={item.id}>
+                      <input type="checkbox" checked={item.done} onChange={() => toggleChecklistItem(index)} />
+                      <span className={item.done ? 'done' : ''}>{item.text}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="feature-card">
+                <span className="feature-status testing">Testing</span>
+                <h3>Voice proposal</h3>
+                <textarea value={proposalText} onChange={event => {
+                  setProposalText(event.target.value)
+                  localStorage.setItem('walk-proposal', event.target.value)
+                }} placeholder="Speak or type proposal notes…" />
+                <button type="button" onClick={() => {
+                  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+                  if (!SpeechRecognition) {
+                    setError('Voice capture is not supported in this browser.')
+                    return
+                  }
+                  const recognition = new SpeechRecognition()
+                  recognition.lang = 'en-US'
+                  recognition.onresult = event => {
+                    const text = event.results[0][0].transcript
+                    setProposalText(current => {
+                      const next = `${current}${current ? ' ' : ''}${text}`
+                      localStorage.setItem('walk-proposal', next)
+                      return next
+                    })
+                  }
+                  recognition.start()
+                }}>Start voice note</button>
+              </div>
+              <div className="feature-card">
+                <span className="feature-status planned">Planned</span>
+                <h3>Room measurement</h3>
+                <p>Camera-based room dimensions and automatic area calculations.</p>
+              </div>
+              <div className="feature-card">
+                <span className="feature-status planned">Planned</span>
+                <h3>Agreements</h3>
+                <p>Send, sign, and store project agreements securely.</p>
+              </div>
+              <div className="feature-card">
+                <span className="feature-status planned">Planned</span>
+                <h3>Translation</h3>
+                <p>Translate team communication and field notes in real time.</p>
+              </div>
+            </div>
+          </div>
         </div>
       )}
       {showUserModal && (
