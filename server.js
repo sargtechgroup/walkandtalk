@@ -9,9 +9,12 @@ import bcrypt from 'bcryptjs'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
 const port = process.env.PORT || 3001
-const dataFile = path.join(__dirname, 'data.json')
+const seedDataFile = path.join(__dirname, 'data.json')
+const dataFile = process.env.WALK_DATA_FILE
+  || (process.platform === 'linux' ? '/home/data/walk-and-talk/data.json' : seedDataFile)
 const uploadDir = path.join(__dirname, 'uploads')
 fs.mkdirSync(uploadDir, { recursive: true })
+fs.mkdirSync(path.dirname(dataFile), { recursive: true })
 const maintenanceEmailFallback = 'sargtechgroup@gmail.com'
 const maintenancePasswordHashFallback = '$2b$12$HglAXh27gMcnhsK2S6H10u45hqn0zfrpl9xsXQihSiDSctSW/60G2'
 
@@ -42,7 +45,11 @@ const initialData = {
 
 function readData() {
   if (!fs.existsSync(dataFile)) {
-    fs.writeFileSync(dataFile, JSON.stringify(initialData, null, 2))
+    if (dataFile !== seedDataFile && fs.existsSync(seedDataFile)) {
+      fs.copyFileSync(seedDataFile, dataFile)
+    } else {
+      fs.writeFileSync(dataFile, JSON.stringify(initialData, null, 2))
+    }
   }
   const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'))
   data.projects ||= []
@@ -383,13 +390,13 @@ app.post('/api/auth/users', authenticate, async (req, res) => {
   res.status(201).json({ id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId })
 })
 
-app.get('/api/projects', (req, res) => {
+app.get('/api/projects', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   res.json(data.projects.filter(project => project.companyId === companyId))
 })
 
-app.post('/api/projects', (req, res) => {
+app.post('/api/projects', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   if (!String(req.body.name || '').trim()) {
@@ -407,7 +414,7 @@ app.post('/api/projects', (req, res) => {
   res.status(201).json(project)
 })
 
-app.get('/api/projects/:projectId/walks', (req, res) => {
+app.get('/api/projects/:projectId/walks', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const project = data.projects.find(item => item.id === req.params.projectId && item.companyId === companyId)
@@ -460,7 +467,7 @@ app.get('/api/projects/:projectId/walks', (req, res) => {
   res.json(sessions)
 })
 
-app.post('/api/projects/:projectId/walks', (req, res) => {
+app.post('/api/projects/:projectId/walks', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const project = data.projects.find(item => item.id === req.params.projectId && item.companyId === companyId)
@@ -477,7 +484,7 @@ app.post('/api/projects/:projectId/walks', (req, res) => {
   res.status(201).json(session)
 })
 
-app.get('/api/walks/:walkId', (req, res) => {
+app.get('/api/walks/:walkId', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === companyId)
@@ -503,7 +510,7 @@ app.get('/api/walks/:walkId', (req, res) => {
   res.json({ session, media })
 })
 
-app.post('/api/walks/:walkId/media', upload.single('file'), (req, res) => {
+app.post('/api/walks/:walkId/media', authenticate, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Photo or video file is required.' })
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
@@ -528,7 +535,7 @@ app.post('/api/walks/:walkId/media', upload.single('file'), (req, res) => {
   res.status(201).json({ ...media, comments: [] })
 })
 
-app.post('/api/walks/:walkId/media/:mediaId/comments', (req, res) => {
+app.post('/api/walks/:walkId/media/:mediaId/comments', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const media = data.media.find(item =>
@@ -563,7 +570,7 @@ app.post('/api/walks/:walkId/media/:mediaId/comments', (req, res) => {
   res.status(201).json(comment)
 })
 
-app.post('/api/walks/:walkId/viewed', (req, res) => {
+app.post('/api/walks/:walkId/viewed', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === companyId)
@@ -574,7 +581,7 @@ app.post('/api/walks/:walkId/viewed', (req, res) => {
   res.json({ success: true, viewedAt: session.viewedAt, viewedBy: session.viewedBy })
 })
 
-app.get('/api/projects/:projectId/notifications', (req, res) => {
+app.get('/api/projects/:projectId/notifications', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const walkIds = new Set(
@@ -588,7 +595,7 @@ app.get('/api/projects/:projectId/notifications', (req, res) => {
   res.json(notifications)
 })
 
-app.post('/api/notifications/:notificationId/seen', (req, res) => {
+app.post('/api/notifications/:notificationId/seen', authenticate, (req, res) => {
   const data = readData()
   const notification = data.notifications.find(item => item.id === req.params.notificationId)
   if (!notification) return res.status(404).json({ error: 'Notification not found.' })
