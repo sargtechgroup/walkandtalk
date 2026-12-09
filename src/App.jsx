@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 import './App.css'
 
 function formatRecordedDate(dateValue) {
@@ -30,6 +32,52 @@ function getCurrentLocation() {
 function formatLocation(item) {
   if (item.latitude == null || item.longitude == null) return 'Location not recorded'
   return `${Number(item.latitude).toFixed(6)}, ${Number(item.longitude).toFixed(6)}`
+}
+
+function SatelliteProjectMap({ locations }) {
+  const mapElementRef = useRef(null)
+
+  useEffect(() => {
+    if (!mapElementRef.current || locations.length === 0) return undefined
+
+    const map = L.map(mapElementRef.current, {
+      zoomControl: true,
+      attributionControl: true,
+    })
+
+    L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        attribution: 'Tiles © Esri',
+        maxZoom: 19,
+      },
+    ).addTo(map)
+
+    const bounds = []
+    locations.forEach(location => {
+      const point = [location.latitude, location.longitude]
+      bounds.push(point)
+      L.circleMarker(point, {
+        radius: 8,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#f59e0b',
+        fillOpacity: 1,
+      })
+        .bindPopup(`<strong>${location.sessionTitle || 'Walk capture'}</strong><br>${location.name || 'Capture'}<br>${formatRecordedDate(location.capturedAt)}`)
+        .addTo(map)
+    })
+
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 18)
+    } else {
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18 })
+    }
+
+    return () => map.remove()
+  }, [locations])
+
+  return <div ref={mapElementRef} className="location-map satellite-map" />
 }
 
 function enterFullscreen(element) {
@@ -71,13 +119,13 @@ export default function App() {
   const project = projects.find(item => item.id === projectId)
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
-  const locationCaptures = sessions.flatMap(session =>
+  const locationCaptures = useMemo(() => sessions.flatMap(session =>
     (session.mediaLocations || []).map(location => ({
       ...location,
       sessionId: session.id,
       sessionTitle: session.title,
     }))
-  )
+  ), [sessions])
   const latestMedia = sessions
     .flatMap(session => (session.latestMedia || []).map(item => ({
       ...item,
@@ -554,12 +602,7 @@ export default function App() {
                     )}
                   </div>
                   {locationMapUrl ? (
-                    <iframe
-                      title={`Map of ${project?.name || 'project'} locations`}
-                      src={locationMapUrl}
-                      className="location-map"
-                      loading="lazy"
-                    />
+                    <SatelliteProjectMap locations={locationCaptures} />
                   ) : (
                     <div className="map-empty">
                       <span className="map-pin">●</span>
