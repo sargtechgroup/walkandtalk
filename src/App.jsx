@@ -229,6 +229,13 @@ export default function App() {
   const [proposalText, setProposalText] = useState(() => localStorage.getItem('walk-proposal') || '')
   const [featureTasks, setFeatureTasks] = useState([])
   const [featureTemplates, setFeatureTemplates] = useState([])
+  const [showTemplateModal, setShowTemplateModal] = useState(false)
+  const [templateDraft, setTemplateDraft] = useState({
+    id: '',
+    name: '',
+    items: [{ id: 'template-task-1', text: '', evidence: 'none' }],
+  })
+  const [templateProjectIds, setTemplateProjectIds] = useState([])
   const [clientAccess, setClientAccess] = useState([])
   const [agreements, setAgreements] = useState([])
   const [measurements, setMeasurements] = useState([])
@@ -1122,6 +1129,76 @@ export default function App() {
     setShowChecklistModal(true)
   }
 
+  const openTemplateEditor = template => {
+    setTemplateDraft(template
+      ? {
+          ...template,
+          items: template.items.map((item, index) => typeof item === 'string'
+            ? { id: `${template.id}-${index}`, text: item, evidence: 'none' }
+            : item),
+        }
+      : {
+          id: '',
+          name: '',
+          items: [{ id: `template-task-${Date.now()}`, text: '', evidence: 'none' }],
+        })
+    setTemplateProjectIds(projectId ? [projectId] : [])
+    setShowTemplateModal(true)
+  }
+
+  const saveWorkflowTemplate = async event => {
+    event.preventDefault()
+    const items = templateDraft.items.filter(item => item.text.trim()).map(item => ({
+      ...item,
+      text: item.text.trim(),
+    }))
+    if (!templateDraft.name.trim() || items.length === 0) {
+      setError('Template name and at least one task are required.')
+      return
+    }
+    const template = {
+      id: templateDraft.id || String(Date.now()),
+      name: templateDraft.name.trim(),
+      description: `${items.length} task${items.length === 1 ? '' : 's'}`,
+      items,
+      updatedAt: new Date().toISOString(),
+    }
+    const nextTemplates = templateDraft.id
+      ? featureTemplates.map(item => item.id === templateDraft.id ? template : item)
+      : [...featureTemplates, template]
+    const saved = await saveFeatureData({ templates: nextTemplates })
+    setFeatureTemplates(saved.templates || nextTemplates)
+    setShowTemplateModal(false)
+  }
+
+  const assignWorkflowTemplate = async template => {
+    if (templateProjectIds.length === 0) {
+      setError('Select at least one project for this workflow template.')
+      return
+    }
+    const additions = templateProjectIds.map(selectedProjectId => ({
+      id: `${template.id}-${selectedProjectId}-${Date.now()}`,
+      name: template.name,
+      templateId: template.id,
+      projectId: selectedProjectId,
+      items: template.items.map((item, index) => ({
+        id: `${template.id}-${selectedProjectId}-${index}-${Date.now()}`,
+        text: typeof item === 'string' ? item : item.text,
+        evidence: typeof item === 'string' ? 'none' : (item.evidence || 'none'),
+        completed: false,
+        completedAt: null,
+        evidenceMediaIds: [],
+      })),
+      createdAt: new Date().toISOString(),
+    }))
+    const next = [...projectChecklists, ...additions]
+    const saved = await saveFeatureData({ checklists: next })
+    setProjectChecklists(saved.checklists || next)
+    setCaptureStatus(`Assigned ${template.name} to ${templateProjectIds.length} project${templateProjectIds.length === 1 ? '' : 's'}.`)
+    window.setTimeout(() => setCaptureStatus(''), 3000)
+    setShowTemplateModal(false)
+  }
+
   const saveChecklist = async event => {
     event.preventDefault()
     const items = checklistDraft.items
@@ -1722,7 +1799,7 @@ export default function App() {
           <button type="button" onClick={openChecklistSetup}><span>C</span>Checklists</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>V</span>Voice proposals</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>T</span>Crew tasks</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>W</span>Workflow templates</button>
+          <button type="button" onClick={() => openTemplateEditor()}><span>W</span>Workflow templates</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>A</span>Client access</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>M</span>Measurements</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>S</span>Agreements</button>
@@ -2333,40 +2410,14 @@ export default function App() {
                 </div>
               </div>
               <div className="feature-card">
-                <span className="feature-status testing">Testing</span>
+                <span className="feature-status available">Available</span>
                 <h3>Workflow templates</h3>
-                <form className="feature-inline-form" onSubmit={async event => {
-                  event.preventDefault()
-                  if (!featureDraft.template.trim()) return
-                  const parts = featureDraft.template.split('|').map(value => value.trim()).filter(Boolean)
-                  const next = [...featureTemplates, {
-                    id: String(Date.now()),
-                    name: parts[0] || 'Workflow template',
-                    items: parts.slice(1),
-                  }]
-                  setFeatureTemplates(next)
-                  setFeatureDraft(current => ({ ...current, template: '' }))
-                  await saveFeatureData({ templates: next })
-                }}>
-                  <input value={featureDraft.template} onChange={event => setFeatureDraft({ ...featureDraft, template: event.target.value })} placeholder="Name | item | item…" />
-                  <button type="submit">Save</button>
-                </form>
+                <p>Create reusable task lists, then assign one template to multiple projects.</p>
+                <button type="button" onClick={() => openTemplateEditor()}>Create template</button>
                 {featureTemplates.map(template => (
                   <div className="feature-list-row" key={template.id}>
                     <span>{template.name}</span>
-                    <button type="button" onClick={() => {
-                      setChecklistDraft({
-                        name: template.name,
-                        projectId: projectId || '',
-                        items: template.items.map((text, index) => ({
-                          id: `${Date.now()}-${index}`,
-                          text,
-                          evidence: 'none',
-                        })),
-                      })
-                      setShowFeatureHub(false)
-                      setShowChecklistModal(true)
-                    }}>Apply</button>
+                    <button type="button" onClick={() => openTemplateEditor(template)}>Open</button>
                   </div>
                 ))}
               </div>
@@ -2539,6 +2590,74 @@ export default function App() {
             <div className="modal-actions">
               <button type="button" onClick={() => setShowChecklistModal(false)}>Cancel</button>
               <button className="primary" type="submit">Save checklist</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {showTemplateModal && (
+        <div className="modal-backdrop template-backdrop" onMouseDown={() => setShowTemplateModal(false)}>
+          <form className="template-modal" onSubmit={saveWorkflowTemplate} onMouseDown={event => event.stopPropagation()}>
+            <div className="checklist-modal-header">
+              <div>
+                <span>Reusable workflow</span>
+                <h2>{templateDraft.id ? 'Edit template' : 'Create workflow template'}</h2>
+              </div>
+              <button type="button" onClick={() => setShowTemplateModal(false)}>Close</button>
+            </div>
+            <label className="template-name-field">Template name
+              <input required value={templateDraft.name} onChange={event => setTemplateDraft(current => ({ ...current, name: event.target.value }))} placeholder="Roof inspection workflow" />
+            </label>
+            <div className="checklist-task-head"><strong>Workflow tasks</strong><span>Choose evidence requirements per task.</span></div>
+            <div className="checklist-task-list">
+              {templateDraft.items.map((item, index) => (
+                <div className="checklist-task-row" key={item.id}>
+                  <input required value={item.text} onChange={event => setTemplateDraft(current => ({
+                    ...current,
+                    items: current.items.map((task, taskIndex) => taskIndex === index ? { ...task, text: event.target.value } : task),
+                  }))} placeholder={`Task ${index + 1}`} />
+                  <select value={item.evidence || 'none'} onChange={event => setTemplateDraft(current => ({
+                    ...current,
+                    items: current.items.map((task, taskIndex) => taskIndex === index ? { ...task, evidence: event.target.value } : task),
+                  }))}>
+                    <option value="none">No evidence</option>
+                    <option value="photo">Photo required</option>
+                    <option value="video">Video required</option>
+                    <option value="either">Photo/video required</option>
+                  </select>
+                  <button type="button" disabled={templateDraft.items.length === 1} onClick={() => setTemplateDraft(current => ({
+                    ...current,
+                    items: current.items.filter((_task, taskIndex) => taskIndex !== index),
+                  }))}>Remove</button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="checklist-add-task" onClick={() => setTemplateDraft(current => ({
+              ...current,
+              items: [...current.items, { id: `template-task-${Date.now()}`, text: '', evidence: 'none' }],
+            }))}>+ Add workflow task</button>
+            {templateDraft.id && (
+              <section className="template-assignments">
+                <div><strong>Assign saved template</strong><span>Select one or more jobs.</span></div>
+                <div className="template-projects">
+                  {projects.map(item => (
+                    <label key={item.id}>
+                      <input
+                        type="checkbox"
+                        checked={templateProjectIds.includes(item.id)}
+                        onChange={event => setTemplateProjectIds(current => event.target.checked
+                          ? [...current, item.id]
+                          : current.filter(id => id !== item.id))}
+                      />
+                      <span>{item.number ? `${item.number} — ` : ''}{item.name}</span>
+                    </label>
+                  ))}
+                </div>
+                <button type="button" onClick={() => assignWorkflowTemplate(templateDraft)} disabled={templateProjectIds.length === 0}>Assign to selected jobs</button>
+              </section>
+            )}
+            <div className="modal-actions">
+              <button type="button" onClick={() => setShowTemplateModal(false)}>Cancel</button>
+              <button className="primary" type="submit">{templateDraft.id ? 'Save changes' : 'Save template'}</button>
             </div>
           </form>
         </div>
