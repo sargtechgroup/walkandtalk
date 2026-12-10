@@ -663,13 +663,40 @@ export default function App() {
         setProjects(current => [targetProject, ...current])
         setProjectId(targetProject.id)
       }
-      const walkResponse = await fetch(`/api/projects/${targetProject.id}/walks${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+      let walkResponse = await fetch(`/api/projects/${targetProject.id}/walks${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: `Walk recorded ${formatRecordedDate(new Date())}` }),
       })
+      if (walkResponse.status === 404 && targetProject.name) {
+        const replacementProjectResponse = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: targetProject.name,
+            number: targetProject.number || '',
+            location: targetProject.location || '',
+          }),
+        })
+        if (replacementProjectResponse.ok) {
+          targetProject = await replacementProjectResponse.json()
+          setProjects(current => [targetProject, ...current.filter(item => item.id !== targetProject.id)])
+          setProjectId(targetProject.id)
+          walkResponse = await fetch(`/api/projects/${targetProject.id}/walks${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+            method: 'POST',
+            headers: { ...authHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: `Walk recorded ${formatRecordedDate(new Date())}` }),
+          })
+        }
+      }
       if (!walkResponse.ok) {
-        setError('Could not create a walk for this capture.')
+        if (walkResponse.status === 401) {
+          clearAuthSession()
+          setError('Session expired. Please sign in again.')
+          return
+        }
+        const details = await walkResponse.json().catch(() => null)
+        setError(details?.error ? `Could not create a walk: ${details.error}` : 'Could not create a walk for this capture.')
         return
       }
       const createdWalk = await walkResponse.json()
@@ -695,7 +722,7 @@ export default function App() {
     if (!navigator.onLine) {
       const offlineCapture = {
         id: `offline-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        sessionId,
+        sessionId: targetSessionId,
         blob,
         type,
         name: type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`,
