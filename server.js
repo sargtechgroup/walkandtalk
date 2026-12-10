@@ -429,6 +429,19 @@ app.get('/api/projects', authenticate, (req, res) => {
   res.json(data.projects.filter(project => project.companyId === companyId))
 })
 
+app.post('/api/company/logo', authenticate, upload.single('logo'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Logo file is required.' })
+  const data = readData()
+  const companyId = req.user.companyId
+  if (!companyId) return res.status(403).json({ error: 'Company account required.' })
+  const company = data.companies.find(item => item.id === companyId)
+  if (!company) return res.status(404).json({ error: 'Company not found.' })
+  company.logoUrl = `/uploads/${req.file.filename}`
+  company.updatedAt = new Date().toISOString()
+  writeData(data)
+  res.json(company)
+})
+
 app.post('/api/projects', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
@@ -441,6 +454,12 @@ app.post('/api/projects', authenticate, (req, res) => {
     name: req.body.name.trim(),
     number: String(req.body.number || '').trim(),
     location: String(req.body.location || '').trim(),
+    group: String(req.body.group || '').trim(),
+    board: String(req.body.board || '').trim(),
+    labels: Array.isArray(req.body.labels)
+      ? req.body.labels.map(label => String(label).trim()).filter(Boolean)
+      : String(req.body.labels || '').split(',').map(label => label.trim()).filter(Boolean),
+    startsAt: req.body.startsAt ? new Date(req.body.startsAt).toISOString() : null,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }
@@ -459,6 +478,14 @@ app.patch('/api/projects/:projectId', authenticate, (req, res) => {
   project.name = name
   if (req.body.number !== undefined) project.number = String(req.body.number).trim()
   if (req.body.location !== undefined) project.location = String(req.body.location).trim()
+  if (req.body.group !== undefined) project.group = String(req.body.group).trim()
+  if (req.body.board !== undefined) project.board = String(req.body.board).trim()
+  if (req.body.labels !== undefined) {
+    project.labels = Array.isArray(req.body.labels)
+      ? req.body.labels.map(label => String(label).trim()).filter(Boolean)
+      : String(req.body.labels).split(',').map(label => label.trim()).filter(Boolean)
+  }
+  if (req.body.startsAt !== undefined) project.startsAt = req.body.startsAt ? new Date(req.body.startsAt).toISOString() : null
   project.updatedAt = new Date().toISOString()
   writeData(data)
   res.json(project)
@@ -586,6 +613,8 @@ app.post('/api/walks/:walkId/media', authenticate, upload.single('file'), (req, 
     longitude: req.body.longitude ? Number(req.body.longitude) : null,
     locationAccuracy: req.body.locationAccuracy ? Number(req.body.locationAccuracy) : null,
     annotation,
+    stage: ['before', 'progress', 'after'].includes(req.body.stage) ? req.body.stage : 'progress',
+    tags: String(req.body.tags || '').split(',').map(tag => tag.trim()).filter(Boolean),
     capturedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   }

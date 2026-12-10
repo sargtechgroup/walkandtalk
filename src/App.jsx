@@ -178,6 +178,7 @@ export default function App() {
   const [nightVision, setNightVision] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
   const [torchSupported, setTorchSupported] = useState(false)
+  const [lidarAvailable, setLidarAvailable] = useState(false)
   const [cameraFocusDistance, setCameraFocusDistance] = useState(1)
   const [comment, setComment] = useState('')
   const [marker, setMarker] = useState(null)
@@ -185,7 +186,10 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false)
   const [captureStatus, setCaptureStatus] = useState('')
   const [showProjectModal, setShowProjectModal] = useState(false)
-  const [newProject, setNewProject] = useState({ name: '', number: '', location: '' })
+  const [newProject, setNewProject] = useState({ name: '', number: '', location: '', group: '', board: '', labels: '', startsAt: '' })
+  const [captureStage, setCaptureStage] = useState('progress')
+  const [captureTags, setCaptureTags] = useState('')
+  const companyLogoInputRef = useRef(null)
   const [editingProjectId, setEditingProjectId] = useState('')
   const [installPrompt, setInstallPrompt] = useState(null)
   const [locationStatus, setLocationStatus] = useState('GPS location will be recorded with each capture')
@@ -233,6 +237,7 @@ export default function App() {
   const [reports, setReports] = useState([])
   const [showReportModal, setShowReportModal] = useState(false)
   const [reportDraft, setReportDraft] = useState({
+    documentType: 'report',
     title: '',
     clientName: '',
     clientEmail: '',
@@ -251,6 +256,7 @@ export default function App() {
   const proposalRecorderRef = useRef(null)
   const proposalRecognitionRef = useRef(null)
   const proposalChunksRef = useRef([])
+  const videoLimitRef = useRef(null)
   const [proposalAudioUrl, setProposalAudioUrl] = useState('')
   const [featureTasks, setFeatureTasks] = useState([])
   const [featureTemplates, setFeatureTemplates] = useState([])
@@ -581,6 +587,8 @@ export default function App() {
       streamRef.current = stream
       const videoTrack = stream.getVideoTracks()[0]
       setTorchSupported(Boolean(videoTrack?.getCapabilities?.()?.torch))
+      const arSupported = await navigator.xr?.isSessionSupported?.('immersive-ar').catch(() => false)
+      setLidarAvailable(Boolean(arSupported))
       const focusDistance = videoTrack?.getSettings?.()?.focusDistance
       if (Number.isFinite(focusDistance) && focusDistance > 0) {
         setCameraFocusDistance(focusDistance)
@@ -644,7 +652,7 @@ export default function App() {
       ? current.map(item => item.id === editingProjectId ? created : item)
       : [...current, created])
     setProjectId(created.id)
-    setNewProject({ name: '', number: '', location: '' })
+    setNewProject({ name: '', number: '', location: '', group: '', board: '', labels: '', startsAt: '' })
     setEditingProjectId('')
     setShowProjectModal(false)
   }
@@ -655,6 +663,10 @@ export default function App() {
       name: project.name || '',
       number: project.number || '',
       location: project.location || '',
+      group: project.group || '',
+      board: project.board || '',
+      labels: (project.labels || []).join(', '),
+      startsAt: project.startsAt ? project.startsAt.slice(0, 10) : '',
     })
     setEditingProjectId(project.id)
     setShowProjectModal(true)
@@ -662,7 +674,7 @@ export default function App() {
 
   const openNewProject = () => {
     setEditingProjectId('')
-    setNewProject({ name: '', number: '', location: '' })
+    setNewProject({ name: '', number: '', location: '', group: '', board: '', labels: '', startsAt: '' })
     setShowProjectModal(true)
   }
 
@@ -834,6 +846,8 @@ export default function App() {
     form.append('file', blob, `${type}-${Date.now()}.${type === 'video' ? 'webm' : 'jpg'}`)
     form.append('type', type)
     form.append('name', type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`)
+    form.append('stage', captureStage)
+    form.append('tags', captureTags)
     if (annotation) {
       form.append('annotation', JSON.stringify(annotation))
     }
@@ -855,6 +869,8 @@ export default function App() {
         name: type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`,
         location,
         annotation,
+        stage: captureStage,
+        tags: captureTags.split(',').map(tag => tag.trim()).filter(Boolean),
         capturedAt: new Date().toISOString(),
       }
       await saveOfflineCapture(offlineCapture)
@@ -997,6 +1013,49 @@ export default function App() {
     }, 'image/jpeg', 0.92)
   }
 
+  const scanCameraText = async () => {
+    if (!videoRef.current) return
+    const TextDetector = window.TextDetector
+    if (!TextDetector) {
+      setError('This browser cannot scan text yet. Capture a clear photo or type the tag manually.')
+      return
+    }
+    try {
+      const results = await new TextDetector().detect(videoRef.current)
+      const text = results.map(item => item.rawValue || '').filter(Boolean).join(' ')
+      if (!text.trim()) {
+        setCaptureStatus('No readable text found. Move closer and try again.')
+        return
+      }
+      setCaptureTags(current => [current, text.trim()].filter(Boolean).join(', '))
+      setCaptureStatus(`Text added as photo tag: ${text.trim()}`)
+      window.setTimeout(() => setCaptureStatus(''), 3000)
+    } catch {
+      setError('Could not scan this camera frame.')
+    }
+  }
+
+  const uploadCompanyLogo = async event => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const form = new FormData()
+    form.append('logo', file)
+    const response = await fetch('/api/company/logo', {
+      method: 'POST',
+      headers: authHeaders,
+      body: form,
+    })
+    if (!response.ok) {
+      setError((await response.json().catch(() => null))?.error || 'Could not save company logo.')
+      return
+    }
+    const company = await response.json()
+    setAuthCompany(company)
+    localStorage.setItem('walk-company', JSON.stringify(company))
+    setCaptureStatus('Company logo saved.')
+    window.setTimeout(() => setCaptureStatus(''), 2500)
+  }
+
   const startRecording = () => {
     if (!cameraOn || !streamRef.current) return
     const mimeType = ['video/mp4', 'video/webm'].find(type => MediaRecorder.isTypeSupported(type))
@@ -1010,6 +1069,13 @@ export default function App() {
     recorder.start(1000)
     recorderRef.current = recorder
     setRecording(true)
+    window.clearTimeout(videoLimitRef.current)
+    videoLimitRef.current = window.setTimeout(() => {
+      if (recorder.state === 'recording') recorder.stop()
+      recorderRef.current = null
+      setRecording(false)
+      setCaptureStatus('10-minute video limit reached. Video saved.')
+    }, 10 * 60 * 1000)
   }
 
   const handleMeasurementTap = event => {
@@ -1097,6 +1163,7 @@ export default function App() {
   }
 
   const stopRecording = () => {
+    window.clearTimeout(videoLimitRef.current)
     recorderRef.current?.stop()
     recorderRef.current = null
     setRecording(false)
@@ -1488,6 +1555,8 @@ export default function App() {
       form.append('file', item.blob, `${item.type}-${Date.now()}.${item.type === 'video' ? 'webm' : 'jpg'}`)
       form.append('type', item.type)
       form.append('name', item.name)
+      if (item.stage) form.append('stage', item.stage)
+      if (item.tags) form.append('tags', item.tags.join(','))
       if (item.annotation) form.append('annotation', JSON.stringify(item.annotation))
       if (item.location) {
         form.append('latitude', String(item.location.latitude))
@@ -1628,14 +1697,19 @@ export default function App() {
       .filter(item => item.description.trim())
       .map(item => `<tr><td>${escaped(item.description)}</td><td>${Number(item.quantity) || 0}</td><td>${currency(Number(item.rate) || 0)}</td><td>${currency((Number(item.quantity) || 0) * (Number(item.rate) || 0))}</td></tr>`).join('')
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(reportDraft.title || 'Job Report')}</title><style>@page{size:auto;margin:16mm}body{font-family:Arial,sans-serif;color:#172033;margin:0}header{display:flex;justify-content:space-between;border-bottom:3px solid #f59e0b;padding-bottom:16px}h1{margin:0 0 4px;font-size:26px}.client{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin:18px 0;padding:14px}.meta{color:#64748b}.totals{margin-left:auto;width:310px;border-collapse:collapse}.totals td{padding:6px 0}.totals td:last-child{text-align:right}.price-table{width:100%;border-collapse:collapse;margin:18px 0}.price-table th,.price-table td{border:1px solid #dfe4ea;padding:9px;text-align:left}.price-table th{background:#0f172a;color:white}article,section{break-inside:avoid;border-bottom:1px solid #edf1f6;padding:12px 0}article img{max-width:100%;max-height:340px;object-fit:contain;border-radius:8px;background:#0f172a}li{margin:6px 0}.grand-total{font-size:18px;font-weight:900;border-top:2px solid #172033!important}@media print{button{display:none}}</style></head><body><header><div><h1>${escaped(reportDraft.title || 'Job Report')}</h1><div class="meta">${escaped(project?.name || 'Unknown project')} · ${escaped(project?.number || 'No project number')}</div></div><div class="meta">${escaped(reportDate)}</div></header><section class="client"><strong>Client</strong><p>${escaped(reportDraft.clientName || 'Not provided')}<br>${escaped(reportDraft.clientEmail)} ${escaped(reportDraft.clientPhone)}<br>${escaped(reportDraft.clientAddress)}</p>${customRows}<p>${escaped(reportDraft.notes)}</p></section><table class="price-table"><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${lineItemRows || '<tr><td colspan="4">No line items</td></tr>'}</tbody></table><table class="totals"><tr><td>Subtotal</td><td>${currency(reportSubtotal)}</td></tr><tr><td>Tax${reportDraft.taxMode === 'automatic' ? ` (${Number(reportDraft.taxPercent) || 0}%)` : ' (manual)'}</td><td>${currency(reportTax)}</td></tr><tr class="grand-total"><td>Total</td><td>${currency(reportTotal)}</td></tr></table>${checklistRows}${measurementRows}<section><h2>Photos</h2>${captureRows || '<p>No photos selected.</p>'}</section></body></html>`
+    const reportHtml = authCompany?.logoUrl
+      ? html.replace('<header><div>', `<header><div style="display:flex;align-items:center;gap:14px"><img src="${authCompany.logoUrl}" alt="Company logo" style="width:64px;height:64px;object-fit:contain"><div>`)
+        .replace('</div><div class="meta">', '</div></div><div class="meta">')
+      : html
     const printWindow = window.open('', '_blank')
     if (printWindow) {
       printWindow.document.open()
-      printWindow.document.write(html)
+      printWindow.document.write(reportHtml)
       printWindow.document.close()
       printWindow.focus()
       printWindow.setTimeout(() => printWindow.print(), 500)
     }
+
     const report = {
       id: String(Date.now()),
       projectId,
@@ -1651,6 +1725,18 @@ export default function App() {
     setShowReportModal(false)
     setCaptureStatus('Report ready — choose Save as PDF in the print dialog.')
     window.setTimeout(() => setCaptureStatus(''), 4000)
+  }
+
+  const emailReport = () => {
+    if (!reportDraft.clientEmail) {
+      setError('Enter the client email before sending the report.')
+      return
+    }
+    const subject = encodeURIComponent(`${reportDraft.documentType || 'report'}: ${reportDraft.title || project?.name || 'Project update'}`)
+    const body = encodeURIComponent(
+      `Hi ${reportDraft.clientName || ''},\n\nAttached is the ${reportDraft.documentType || 'report'} for ${project?.name || 'your project'}.\n\nTotal: ${currency(reportTotal)}\n\n${reportDraft.notes || ''}`,
+    )
+    window.location.href = `mailto:${encodeURIComponent(reportDraft.clientEmail)}?subject=${subject}&body=${body}`
   }
 
   const addComment = async event => {
@@ -1892,7 +1978,7 @@ export default function App() {
       )}
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">W</div>
+          <div className="brand-mark">{authCompany?.logoUrl ? <img src={authCompany.logoUrl} alt={authCompany.name || 'Company'} /> : 'W'}</div>
           <div>
             <strong>WalkAndTalk</strong>
             <span>Work-site field capture</span>
@@ -1986,6 +2072,9 @@ export default function App() {
           {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
         </select>
         {project?.location && <span className="location">{project.location}</span>}
+        {project?.group && <span className="project-chip">Group: {project.group}</span>}
+        {project?.board && <span className="project-chip">Board: {project.board}</span>}
+        {(project?.labels || []).map(label => <span className="project-label" key={label}>{label}</span>)}
         {project && <button type="button" className="project-edit-button" onClick={editSelectedProject}>Edit project</button>}
       </nav>
 
@@ -2011,6 +2100,13 @@ export default function App() {
               }}>
                 {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
               </select>
+              {project && (
+                <div className="pwa-project-meta">
+                  {project.group && <span>{project.group}</span>}
+                  {project.board && <span>{project.board}</span>}
+                  {(project.labels || []).map(label => <span key={label}>{label}</span>)}
+                </div>
+              )}
             </div>
             <div className="pwa-menu-actions">
               <button type="button" onClick={() => { setPwaView('camera'); setPwaMenuOpen(false) }}><span>C</span>Camera</button>
@@ -2151,6 +2247,15 @@ export default function App() {
                 <span>{locationStatus}</span>
                 <button type="button" onClick={refreshLocation}>Refresh GPS</button>
               </div>
+              <div className="capture-context-bar">
+                <select value={captureStage} onChange={event => setCaptureStage(event.target.value)} aria-label="Capture stage">
+                  <option value="before">Before</option>
+                  <option value="progress">Progress</option>
+                  <option value="after">After</option>
+                </select>
+                <input value={captureTags} onChange={event => setCaptureTags(event.target.value)} placeholder="Photo tags, comma separated" />
+                <button type="button" onClick={scanCameraText}>Scan text</button>
+              </div>
               <div className="camera">
                 <video ref={videoRef} className={nightVision ? 'night-vision' : ''} muted playsInline />
                 {measurementMode && (
@@ -2264,6 +2369,7 @@ export default function App() {
                   ) : (
                     <>
                       <span className="measurement-result">{measuredDistance ? `${measuredDistance.toFixed(2)} ${measurementUnit}` : measurementCalibration ? 'Tap two points' : 'Not calibrated'}</span>
+                      <span className="lidar-status">{lidarAvailable ? 'AR depth device' : 'Calibration mode'}</span>
                       <button type="button" disabled={!measuredDistance || !measurementCalibration} onClick={saveCameraMeasurement}>Save</button>
                     </>
                   )}
@@ -2486,6 +2592,8 @@ export default function App() {
               <div className="capture-details">
                 <strong>{formatRecordedDate(selectedCapture.capturedAt || selectedCapture.createdAt)}</strong>
                 <span>{formatLocation(selectedCapture)}</span>
+                {selectedCapture.stage && <span className="capture-stage-badge">{selectedCapture.stage}</span>}
+                {(selectedCapture.tags || []).map(tag => <span className="capture-photo-tag" key={tag}>{tag}</span>)}
               </div>
 
               <form onSubmit={addComment} className="comment-form">
@@ -2513,14 +2621,18 @@ export default function App() {
       </main>
 
       {showProjectModal && (
-        <div className="modal-backdrop" onMouseDown={() => { setShowProjectModal(false); setEditingProjectId(''); setNewProject({ name: '', number: '', location: '' }) }}>
+        <div className="modal-backdrop" onMouseDown={() => { setShowProjectModal(false); setEditingProjectId(''); setNewProject({ name: '', number: '', location: '', group: '', board: '', labels: '', startsAt: '' }) }}>
           <form className="modal" onSubmit={createProject} onMouseDown={event => event.stopPropagation()}>
             <h2>{editingProjectId ? 'Edit project' : 'Add project'}</h2>
             <label>Project name<input required value={newProject.name} onChange={event => setNewProject({ ...newProject, name: event.target.value })} /></label>
             <label>Project number<input value={newProject.number} onChange={event => setNewProject({ ...newProject, number: event.target.value })} /></label>
             <label>Location<input value={newProject.location} onChange={event => setNewProject({ ...newProject, location: event.target.value })} /></label>
+            <label>Project group<input value={newProject.group} onChange={event => setNewProject({ ...newProject, group: event.target.value })} placeholder="Residential, Insurance, Retail…" /></label>
+            <label>Board<input value={newProject.board} onChange={event => setNewProject({ ...newProject, board: event.target.value })} placeholder="Active jobs, estimating, complete…" /></label>
+            <label>Labels<input value={newProject.labels} onChange={event => setNewProject({ ...newProject, labels: event.target.value })} placeholder="urgent, exterior, client review" /></label>
+            <label>Start date<input type="date" value={newProject.startsAt} onChange={event => setNewProject({ ...newProject, startsAt: event.target.value })} /></label>
             <div className="modal-actions">
-              <button type="button" onClick={() => { setShowProjectModal(false); setEditingProjectId(''); setNewProject({ name: '', number: '', location: '' }) }}>Cancel</button>
+              <button type="button" onClick={() => { setShowProjectModal(false); setEditingProjectId(''); setNewProject({ name: '', number: '', location: '', group: '', board: '', labels: '', startsAt: '' }) }}>Cancel</button>
               <button className="primary" type="submit">{editingProjectId ? 'Save project' : 'Add project'}</button>
             </div>
           </form>
@@ -2597,6 +2709,13 @@ export default function App() {
               <button type="button" onClick={() => setShowFeatureHub(false)}>Close</button>
             </div>
             <div className="feature-modal-grid">
+              <div className="feature-card">
+                <span className="feature-status available">Available</span>
+                <h3>Company branding</h3>
+                <p>Add your logo to reports and the desktop workspace.</p>
+                <input ref={companyLogoInputRef} hidden type="file" accept="image/*" onChange={uploadCompanyLogo} />
+                <button type="button" onClick={() => companyLogoInputRef.current?.click()}>Upload logo</button>
+              </div>
               <div className="feature-card">
                 <span className="feature-status available">Available</span>
                 <h3>Job reports</h3>
@@ -2801,6 +2920,7 @@ export default function App() {
               <button type="button" onClick={() => setShowReportModal(false)}>Close</button>
             </div>
             <div className="report-form-grid">
+              <label>Document type<select value={reportDraft.documentType} onChange={event => setReportDraft({ ...reportDraft, documentType: event.target.value })}><option value="report">Job report</option><option value="quote">Quote</option><option value="invoice">Invoice</option></select></label>
               <label className="report-span">Report title<input required value={reportDraft.title} onChange={event => setReportDraft({ ...reportDraft, title: event.target.value })} /></label>
               <label>Client name<input value={reportDraft.clientName} onChange={event => setReportDraft({ ...reportDraft, clientName: event.target.value })} /></label>
               <label>Client email<input type="email" value={reportDraft.clientEmail} onChange={event => setReportDraft({ ...reportDraft, clientEmail: event.target.value })} /></label>
@@ -2850,6 +2970,7 @@ export default function App() {
             </div>
             <div className="modal-actions">
               <button type="button" onClick={() => setShowReportModal(false)}>Cancel</button>
+              <button type="button" onClick={emailReport} disabled={!reportDraft.clientEmail}>Email client</button>
               <button type="submit" className="primary">Print / Save PDF</button>
             </div>
           </form>
