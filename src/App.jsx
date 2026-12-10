@@ -227,6 +227,12 @@ export default function App() {
   const [maintenanceStatus, setMaintenanceStatus] = useState(null)
   const [maintenancePlans, setMaintenancePlans] = useState([])
   const [proposalText, setProposalText] = useState(() => localStorage.getItem('walk-proposal') || '')
+  const [proposals, setProposals] = useState([])
+  const [proposalRecording, setProposalRecording] = useState(false)
+  const proposalRecorderRef = useRef(null)
+  const proposalRecognitionRef = useRef(null)
+  const proposalChunksRef = useRef([])
+  const [proposalAudioUrl, setProposalAudioUrl] = useState('')
   const [featureTasks, setFeatureTasks] = useState([])
   const [featureTemplates, setFeatureTemplates] = useState([])
   const [showTemplateModal, setShowTemplateModal] = useState(false)
@@ -1156,6 +1162,7 @@ export default function App() {
       setError('Template name and at least one task are required.')
       return
     }
+
     const template = {
       id: templateDraft.id || String(Date.now()),
       name: templateDraft.name.trim(),
@@ -1170,6 +1177,94 @@ export default function App() {
     setFeatureTemplates(saved.templates || nextTemplates)
     setShowTemplateModal(false)
   }
+
+  const startProposalRecording = async () => {
+      if (!projectId) {
+        setError('Select a project before recording a proposal.')
+        return
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        const recorder = new MediaRecorder(stream)
+        proposalChunksRef.current = []
+        recorder.ondataavailable = event => event.data.size && proposalChunksRef.current.push(event.data)
+        recorder.onstop = async () => {
+          stream.getTracks().forEach(track => track.stop())
+          const blob = new Blob(proposalChunksRef.current, { type: recorder.mimeType || 'audio/webm' })
+          const form = new FormData()
+          form.append('audio', blob, `proposal-${Date.now()}.webm`)
+          form.append('projectId', projectId)
+          const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+          const response = await fetch(`/api/proposals/audio${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+            method: 'POST',
+            headers: authHeaders,
+            body: form,
+          })
+          if (!response.ok) {
+            setError((await response.json().catch(() => null))?.error || 'Could not save voice recording.')
+            return
+          }
+          const audio = await response.json()
+          setProposalAudioUrl(audio.url)
+          setCaptureStatus('Voice recording saved to project.')
+          window.setTimeout(() => setCaptureStatus(''), 2600)
+        }
+        recorder.start(1000)
+        proposalRecorderRef.current = recorder
+        setProposalRecording(true)
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+        if (SpeechRecognition) {
+          const recognition = new SpeechRecognition()
+          recognition.lang = 'en-US'
+          recognition.continuous = true
+          recognition.interimResults = true
+          let finalizedTranscript = proposalText
+          recognition.onresult = event => {
+            let live = ''
+            for (let index = event.resultIndex; index < event.results.length; index += 1) {
+              live += event.results[index][0].transcript
+            }
+            setProposalText(`${finalizedTranscript}${finalizedTranscript ? ' ' : ''}${live}`.trim())
+            if (event.results[event.results.length - 1].isFinal) {
+              finalizedTranscript = `${finalizedTranscript}${finalizedTranscript ? ' ' : ''}${live}`.trim()
+            }
+          }
+          recognition.start()
+          proposalRecognitionRef.current = recognition
+        }
+      } catch (err) {
+        setError(`Could not start voice recording: ${err.message}`)
+      }
+    }
+
+    const stopProposalRecording = () => {
+      proposalRecorderRef.current?.stop()
+      proposalRecorderRef.current = null
+      proposalRecognitionRef.current?.stop()
+      proposalRecognitionRef.current = null
+      setProposalRecording(false)
+    }
+
+    const saveVoiceProposal = async () => {
+      if (!projectId || !proposalText.trim()) {
+        setError('Select a project and add proposal text before saving.')
+        return
+      }
+      const proposal = {
+        id: String(Date.now()),
+        projectId,
+        title: `Proposal ${new Date().toLocaleDateString()}`,
+        transcript: proposalText.trim(),
+        audioUrl: proposalAudioUrl,
+        createdAt: new Date().toISOString(),
+      }
+      const next = [...proposals, proposal]
+      const saved = await saveFeatureData({ proposals: next })
+      setProposals(saved.proposals || next)
+      setCaptureStatus('Voice proposal saved.')
+      window.setTimeout(() => setCaptureStatus(''), 2600)
+    }
 
   const assignWorkflowTemplate = async template => {
     if (templateProjectIds.length === 0) {
@@ -1318,6 +1413,7 @@ export default function App() {
         setMeasurements(data.measurements || [])
         setTranslations(data.translations || [])
         setProjectChecklists(data.checklists || [])
+        setProposals(data.proposals || [])
       })
       .catch(err => {
         if (err.message === 'Session expired. Please sign in again.') {
@@ -2357,30 +2453,27 @@ export default function App() {
                 ))}
               </div>
               <div className="feature-card">
-                <span className="feature-status testing">Testing</span>
+                <span className="feature-status available">Available</span>
                 <h3>Voice proposal</h3>
+                <p>Record the conversation and edit the live transcript before saving it to this project.</p>
                 <textarea value={proposalText} onChange={event => {
                   setProposalText(event.target.value)
                   localStorage.setItem('walk-proposal', event.target.value)
                 }} placeholder="Speak or type proposal notes…" />
-                <button type="button" onClick={() => {
-                  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-                  if (!SpeechRecognition) {
-                    setError('Voice capture is not supported in this browser.')
-                    return
-                  }
-                  const recognition = new SpeechRecognition()
-                  recognition.lang = 'en-US'
-                  recognition.onresult = event => {
-                    const text = event.results[0][0].transcript
-                    setProposalText(current => {
-                      const next = `${current}${current ? ' ' : ''}${text}`
-                      localStorage.setItem('walk-proposal', next)
-                      return next
-                    })
-                  }
-                  recognition.start()
-                }}>Start voice note</button>
+                <div className="voice-proposal-actions">
+                  {proposalRecording
+                    ? <button type="button" className="voice-stop" onClick={stopProposalRecording}>Stop recording</button>
+                    : <button type="button" onClick={startProposalRecording}>Record proposal</button>}
+                  <button type="button" onClick={saveVoiceProposal} disabled={!proposalText.trim() || proposalRecording}>Save proposal</button>
+                </div>
+                {proposalAudioUrl && <audio className="proposal-audio" src={proposalAudioUrl} controls />}
+                {proposals.filter(item => item.projectId === projectId).map(item => (
+                  <article className="proposal-record" key={item.id}>
+                    <strong>{item.title}</strong>
+                    <span>{item.transcript}</span>
+                    {item.audioUrl && <audio src={item.audioUrl} controls />}
+                  </article>
+                ))}
               </div>
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>

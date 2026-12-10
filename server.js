@@ -41,6 +41,7 @@ const initialData = {
   agreements: [],
   measurements: [],
   translations: [],
+  proposals: [],
   checklists: [],
 }
 
@@ -64,6 +65,7 @@ function readData() {
   data.agreements ||= []
   data.measurements ||= []
   data.translations ||= []
+  data.proposals ||= []
   data.checklists ||= []
   data.companies ||= []
   data.users ||= []
@@ -674,17 +676,18 @@ app.get('/api/feature-data', authenticate, (req, res) => {
     measurements: data.measurements.filter(item => item.companyId === companyId),
     translations: data.translations.filter(item => item.companyId === companyId),
     checklists: data.checklists.filter(item => item.companyId === companyId),
+    proposals: data.proposals.filter(item => item.companyId === companyId),
   })
 })
 
 app.patch('/api/feature-data', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
-  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists']
+  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists', 'proposals']
   const companyProjectIds = new Set(
     data.projects.filter(project => project.companyId === companyId).map(project => project.id)
   )
-  const projectScopedSections = new Set(['tasks', 'clientAccess', 'agreements', 'measurements', 'checklists'])
+  const projectScopedSections = new Set(['tasks', 'clientAccess', 'agreements', 'measurements', 'checklists', 'proposals'])
   for (const section of projectScopedSections) {
     if (!Array.isArray(req.body[section])) continue
     const invalidProject = req.body[section].find(item => item.projectId && !companyProjectIds.has(String(item.projectId)))
@@ -728,6 +731,26 @@ app.patch('/api/feature-data', authenticate, (req, res) => {
   })
   writeData(data)
   res.json(response)
+})
+
+app.post('/api/proposals/audio', authenticate, upload.single('audio'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Audio recording is required.' })
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  const projectId = String(req.body.projectId || '')
+  if (!data.projects.some(project => project.id === projectId && project.companyId === companyId)) {
+    if (req.file?.filename) {
+      const filePath = path.join(uploadDir, req.file.filename)
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
+    }
+    return res.status(400).json({ error: 'Select a valid project for this proposal.' })
+  }
+  res.status(201).json({
+    url: `/uploads/${req.file.filename}`,
+    mimeType: req.file.mimetype,
+    projectId,
+    createdAt: new Date().toISOString(),
+  })
 })
 
 app.get('/api/client-access/:token', (req, res) => {
