@@ -278,7 +278,6 @@ export default function App() {
         const data = await response.json()
         if (data.token) {
           localStorage.setItem('walk-token', data.token)
-          setAuthToken(data.token)
         }
       } catch {
         // The next authenticated request will report connection or session status.
