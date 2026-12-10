@@ -166,6 +166,7 @@ export default function App() {
   const [nightVision, setNightVision] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
   const [torchSupported, setTorchSupported] = useState(false)
+  const [cameraFocusDistance, setCameraFocusDistance] = useState(1)
   const [comment, setComment] = useState('')
   const [marker, setMarker] = useState(null)
   const [error, setError] = useState('')
@@ -319,34 +320,24 @@ export default function App() {
   const project = projects.find(item => item.id === projectId)
   const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
   const activeProjectMeasurements = measurements.filter(item => !item.projectId || item.projectId === projectId)
-  const cameraGroundPoint = point => {
+  const cameraPlanePoint = point => {
     const verticalFov = 48 * Math.PI / 180
     const horizontalFov = 78 * Math.PI / 180
-    const safePitch = Number.isFinite(devicePitch) && devicePitch > 5 && devicePitch < 85 ? devicePitch : 65
-    const deviceInclination = (safePitch - 90) * Math.PI / 180
-    const verticalAngle = (0.5 - point.y) * verticalFov - deviceInclination
-    const horizontalAngle = (point.x - 0.5) * horizontalFov
-    const downwardAngle = Math.min(70 * Math.PI / 180, Math.max(2.5 * Math.PI / 180, -verticalAngle))
-    const rawDepth = 1.55 / Math.tan(downwardAngle)
-    const depth = Math.min(6, Math.max(0.3, rawDepth))
+    const distance = Math.min(10, Math.max(0.15, cameraFocusDistance))
     return {
-      depth,
-      lateral: depth * Math.tan(horizontalAngle),
+      x: (point.x - 0.5) * 2 * distance * Math.tan(horizontalFov / 2),
+      y: (0.5 - point.y) * 2 * distance * Math.tan(verticalFov / 2),
     }
   }
-  const cameraWorldPoints = measurementPoints.map(cameraGroundPoint)
-  const measuredDistanceMeters = cameraWorldPoints.length === 2 && cameraWorldPoints.every(Boolean)
-    ? (
-      Math.abs(measurementPoints[1].y - measurementPoints[0].y) < 0.12
-        ? Math.abs(cameraWorldPoints[1].lateral - cameraWorldPoints[0].lateral)
-        : Math.hypot(
-          cameraWorldPoints[1].depth - cameraWorldPoints[0].depth,
-          cameraWorldPoints[1].lateral - cameraWorldPoints[0].lateral,
-        )
+  const cameraWorldPoints = measurementPoints.map(cameraPlanePoint)
+  const measuredDistanceMeters = cameraWorldPoints.length === 2
+    ? Math.hypot(
+      cameraWorldPoints[1].x - cameraWorldPoints[0].x,
+      cameraWorldPoints[1].y - cameraWorldPoints[0].y,
     )
     : 0
   const unitFactor = measurementUnit === 'ft' ? 3.28084 : measurementUnit === 'in' ? 39.3701 : measurementUnit === 'cm' ? 100 : 1
-  const measuredDistance = Math.min(12, measuredDistanceMeters) * unitFactor
+  const measuredDistance = Math.min(18, measuredDistanceMeters) * unitFactor
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
   const locationCaptures = useMemo(() => sessions.flatMap(session =>
@@ -558,6 +549,8 @@ export default function App() {
       streamRef.current = stream
       const videoTrack = stream.getVideoTracks()[0]
       setTorchSupported(Boolean(videoTrack?.getCapabilities?.()?.torch))
+      const focusDistance = videoTrack?.getSettings?.()?.focusDistance
+      if (Number.isFinite(focusDistance) && focusDistance > 0) setCameraFocusDistance(focusDistance)
       if (videoRef.current) {
         videoRef.current.srcObject = stream
         await videoRef.current.play()
@@ -875,6 +868,8 @@ export default function App() {
       y: (event.clientY - rect.top) / rect.height,
     }
     setMeasurementPoints(current => current.length >= 2 ? [point] : [...current, point])
+    const focusDistance = streamRef.current?.getVideoTracks()[0]?.getSettings?.()?.focusDistance
+    if (Number.isFinite(focusDistance) && focusDistance > 0) setCameraFocusDistance(focusDistance)
   }
 
   const resetCameraMeasurement = () => {
@@ -894,7 +889,7 @@ export default function App() {
       referencePoints: [],
       measurementPoints,
       cameraPitch: devicePitch,
-      cameraHeightMeters: 1.55,
+      cameraFocusDistance,
       projectId,
       createdAt: new Date().toISOString(),
     }]
@@ -1730,6 +1725,17 @@ export default function App() {
                     {measurementPoints.map((point, index) => ({ ...point, key: `m-${index}`, kind: 'target' })).map(point => (
                       <span key={point.key} className={`measurement-point ${point.kind}`} style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} />
                     ))}
+                    {measurementPoints.length === 2 && (
+                      <span
+                        className="measurement-line-label"
+                        style={{
+                          left: `${((measurementPoints[0].x + measurementPoints[1].x) / 2) * 100}%`,
+                          top: `${((measurementPoints[0].y + measurementPoints[1].y) / 2) * 100}%`,
+                        }}
+                      >
+                        {measuredDistance.toFixed(2)} {measurementUnit}
+                      </span>
+                    )}
                     <div className="measurement-prompt">
                       {measurementPoints.length < 2
                           ? 'Tap both ends of the distance to measure'
