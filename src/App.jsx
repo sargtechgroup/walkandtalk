@@ -159,6 +159,12 @@ export default function App() {
   const [selectedCapture, setSelectedCapture] = useState(null)
   const [cameraOn, setCameraOn] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [measurementMode, setMeasurementMode] = useState(false)
+  const [measurementStage, setMeasurementStage] = useState('reference')
+  const [referencePoints, setReferencePoints] = useState([])
+  const [measurementPoints, setMeasurementPoints] = useState([])
+  const [referenceLength, setReferenceLength] = useState('')
+  const [measurementUnit, setMeasurementUnit] = useState('ft')
   const [comment, setComment] = useState('')
   const [marker, setMarker] = useState(null)
   const [error, setError] = useState('')
@@ -311,6 +317,16 @@ export default function App() {
 
   const project = projects.find(item => item.id === projectId)
   const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
+  const activeProjectMeasurements = measurements.filter(item => !item.projectId || item.projectId === projectId)
+  const pointDistance = points => points.length === 2
+    ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
+    : 0
+  const measuredDistance = referencePoints.length === 2 &&
+    measurementPoints.length === 2 &&
+    pointDistance(referencePoints) > 0 &&
+    Number(referenceLength) > 0
+      ? Number(referenceLength) * (pointDistance(measurementPoints) / pointDistance(referencePoints))
+      : 0
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
   const locationCaptures = useMemo(() => sessions.flatMap(session =>
@@ -806,6 +822,55 @@ export default function App() {
     setRecording(true)
   }
 
+  const handleMeasurementTap = event => {
+    if (!measurementMode) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const point = {
+      x: (event.clientX - rect.left) / rect.width,
+      y: (event.clientY - rect.top) / rect.height,
+    }
+    if (measurementStage === 'reference') {
+      setReferencePoints(current => current.length >= 2 ? [point] : [...current, point])
+      return
+    }
+    setMeasurementPoints(current => current.length >= 2 ? [point] : [...current, point])
+  }
+
+  const resetCameraMeasurement = () => {
+    setMeasurementStage('reference')
+    setReferencePoints([])
+    setMeasurementPoints([])
+    setReferenceLength('')
+  }
+
+  const saveCameraMeasurement = async () => {
+    if (!projectId || !measuredDistance) {
+      setError('Complete the camera measurement and enter a reference length first.')
+      return
+    }
+    const next = [...measurements, {
+      id: String(Date.now()),
+      label: `Camera measurement ${activeProjectMeasurements.length + 1}`,
+      distance: Number(measuredDistance.toFixed(2)),
+      unit: measurementUnit,
+      referenceLength: Number(referenceLength),
+      referencePoints,
+      measurementPoints,
+      projectId,
+      createdAt: new Date().toISOString(),
+    }]
+    try {
+      const saved = await saveFeatureData({ measurements: next })
+      setMeasurements(saved.measurements || next)
+      setCaptureStatus(`Measurement saved: ${measuredDistance.toFixed(2)} ${measurementUnit}`)
+      window.setTimeout(() => setCaptureStatus(''), 2600)
+      setMeasurementMode(false)
+      resetCameraMeasurement()
+    } catch (err) {
+      setError(err.message || 'Could not save measurement.')
+    }
+  }
+
   const stopRecording = () => {
     recorderRef.current?.stop()
     recorderRef.current = null
@@ -1104,7 +1169,10 @@ export default function App() {
       }).join('')
       return `<section><h2>${escaped(list.name)}</h2><ul>${rows}</ul></section>`
     }).join('')
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>WalkAndTalk Job Report</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:40px}h1{margin-bottom:4px}.meta{color:#64748b;border-bottom:1px solid #dfe4ea;padding-bottom:16px}article,section{border-bottom:1px solid #edf1f6;padding:12px 0}li{margin:6px 0}@media print{body{margin:18px}}</style></head><body><h1>WalkAndTalk Job Report</h1><div class="meta"><strong>${escaped(project?.name || 'Unknown project')}</strong><br>${escaped(project?.number || 'No project number')} · ${escaped(project?.location || 'No location')}<br>Generated ${escaped(reportDate)}</div>${checklistRows}${captureRows || '<p>No captures in this walk.</p>'}</body></html>`
+    const measurementRows = activeProjectMeasurements.length
+      ? `<section><h2>Camera measurements</h2><ul>${activeProjectMeasurements.map(item => `<li>${escaped(item.label)} — ${item.distance ?? item.label} ${escaped(item.unit || '')}</li>`).join('')}</ul></section>`
+      : ''
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>WalkAndTalk Job Report</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:40px}h1{margin-bottom:4px}.meta{color:#64748b;border-bottom:1px solid #dfe4ea;padding-bottom:16px}article,section{border-bottom:1px solid #edf1f6;padding:12px 0}li{margin:6px 0}@media print{body{margin:18px}}</style></head><body><h1>WalkAndTalk Job Report</h1><div class="meta"><strong>${escaped(project?.name || 'Unknown project')}</strong><br>${escaped(project?.number || 'No project number')} · ${escaped(project?.location || 'No location')}<br>Generated ${escaped(reportDate)}</div>${checklistRows}${measurementRows}${captureRows || '<p>No captures in this walk.</p>'}</body></html>`
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -1613,6 +1681,30 @@ export default function App() {
               </div>
               <div className="camera">
                 <video ref={videoRef} muted playsInline />
+                {measurementMode && (
+                  <div className="measurement-overlay" onClick={handleMeasurementTap}>
+                    <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+                      {referencePoints.length === 2 && (
+                        <line className="measurement-reference-line" x1={referencePoints[0].x} y1={referencePoints[0].y} x2={referencePoints[1].x} y2={referencePoints[1].y} />
+                      )}
+                      {measurementPoints.length === 2 && (
+                        <line className="measurement-target-line" x1={measurementPoints[0].x} y1={measurementPoints[0].y} x2={measurementPoints[1].x} y2={measurementPoints[1].y} />
+                      )}
+                    </svg>
+                    {[...referencePoints.map((point, index) => ({ ...point, key: `r-${index}`, kind: 'reference' })), ...measurementPoints.map((point, index) => ({ ...point, key: `m-${index}`, kind: 'target' }))].map(point => (
+                      <span key={point.key} className={`measurement-point ${point.kind}`} style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} />
+                    ))}
+                    <div className="measurement-prompt">
+                      {measurementStage === 'reference'
+                        ? referencePoints.length < 2
+                          ? 'Tap both ends of an object with a known length'
+                          : `Reference marked · enter ${measurementUnit}`
+                        : measurementPoints.length < 2
+                          ? 'Tap both ends of the distance to measure'
+                          : `${measuredDistance.toFixed(2)} ${measurementUnit}`}
+                    </div>
+                  </div>
+                )}
                 {cameraOn && (
                   <button className="camera-fullscreen" type="button" onClick={() => enterFullscreen(videoRef.current)}>
                     Full screen
@@ -1626,10 +1718,43 @@ export default function App() {
 
               <div className="controls">
                 <button className="capture-photo" onClick={takePhoto} disabled={!cameraOn} aria-label="Take photo">●</button>
+                <button
+                  type="button"
+                  className={`camera-measure-button ${measurementMode ? 'active' : ''}`}
+                  onClick={() => {
+                    setMeasurementMode(current => !current)
+                    resetCameraMeasurement()
+                  }}
+                  disabled={!cameraOn}
+                  aria-label="Measure with camera"
+                >↔</button>
                 {recording
                   ? <button className="stop-video" onClick={stopRecording}>■</button>
                   : <button className="capture-video" onClick={startRecording} disabled={!cameraOn}>●</button>}
               </div>
+              {measurementMode && (
+                <div className="measurement-panel">
+                  <select value={measurementUnit} onChange={event => setMeasurementUnit(event.target.value)}>
+                    <option value="ft">ft</option>
+                    <option value="in">in</option>
+                    <option value="m">m</option>
+                    <option value="cm">cm</option>
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={referenceLength}
+                    onChange={event => setReferenceLength(event.target.value)}
+                    placeholder={`Reference length (${measurementUnit})`}
+                    disabled={referencePoints.length < 2}
+                  />
+                  {measurementStage === 'reference'
+                    ? <button type="button" disabled={referencePoints.length !== 2 || Number(referenceLength) <= 0} onClick={() => setMeasurementStage('target')}>Measure</button>
+                    : <button type="button" disabled={!measuredDistance} onClick={saveCameraMeasurement}>Save</button>}
+                  <button type="button" onClick={resetCameraMeasurement}>Reset</button>
+                </div>
+              )}
 
               {captures.length > 0 && (
                 <div className="captures">
@@ -2104,7 +2229,7 @@ export default function App() {
                   if (!featureDraft.measurement.trim()) return
                   const dimensions = featureDraft.measurement.split(/[x×]/i).map(value => Number(value.trim()))
                   const area = dimensions.length === 2 && dimensions.every(Number.isFinite) ? dimensions[0] * dimensions[1] : null
-                  const next = [...measurements, { id: String(Date.now()), label: featureDraft.measurement.trim(), area }]
+                  const next = [...measurements, { id: String(Date.now()), label: featureDraft.measurement.trim(), area, projectId, createdAt: new Date().toISOString() }]
                   setMeasurements(next)
                   setFeatureDraft(current => ({ ...current, measurement: '' }))
                   await saveFeatureData({ measurements: next })
@@ -2112,7 +2237,22 @@ export default function App() {
                   <input value={featureDraft.measurement} onChange={event => setFeatureDraft({ ...featureDraft, measurement: event.target.value })} placeholder="Width x length (ft)…" />
                   <button type="submit">Add</button>
                 </form>
-                {measurements.map(item => <div className="feature-list-row" key={item.id}><span>{item.label}</span>{item.area != null && <strong>{item.area} sq ft</strong>}</div>)}
+                <button type="button" onClick={() => {
+                  if (!isInstalledApp) {
+                    setError('Open the installed WalkAndTalk PWA on your phone to use camera measurements.')
+                    return
+                  }
+                  setShowFeatureHub(false)
+                  setPwaView('camera')
+                  setMeasurementMode(true)
+                  resetCameraMeasurement()
+                }}>Measure with camera</button>
+                {activeProjectMeasurements.map(item => (
+                  <div className="feature-list-row" key={item.id}>
+                    <span>{item.label}</span>
+                    {item.distance != null ? <strong>{item.distance} {item.unit}</strong> : item.area != null && <strong>{item.area} sq ft</strong>}
+                  </div>
+                ))}
               </div>
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>
