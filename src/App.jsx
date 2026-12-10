@@ -327,7 +327,8 @@ export default function App() {
     const verticalAngle = (0.5 - point.y) * verticalFov - deviceInclination
     const horizontalAngle = (point.x - 0.5) * horizontalFov
     const downwardAngle = Math.min(70 * Math.PI / 180, Math.max(2.5 * Math.PI / 180, -verticalAngle))
-    const depth = Math.max(0.1, 1.55 / Math.tan(downwardAngle))
+    const rawDepth = 1.55 / Math.tan(downwardAngle)
+    const depth = Math.min(6, Math.max(0.3, rawDepth))
     return {
       depth,
       lateral: depth * Math.tan(horizontalAngle),
@@ -335,13 +336,17 @@ export default function App() {
   }
   const cameraWorldPoints = measurementPoints.map(cameraGroundPoint)
   const measuredDistanceMeters = cameraWorldPoints.length === 2 && cameraWorldPoints.every(Boolean)
-    ? Math.hypot(
-      cameraWorldPoints[1].depth - cameraWorldPoints[0].depth,
-      cameraWorldPoints[1].lateral - cameraWorldPoints[0].lateral,
+    ? (
+      Math.abs(measurementPoints[1].y - measurementPoints[0].y) < 0.12
+        ? Math.abs(cameraWorldPoints[1].lateral - cameraWorldPoints[0].lateral)
+        : Math.hypot(
+          cameraWorldPoints[1].depth - cameraWorldPoints[0].depth,
+          cameraWorldPoints[1].lateral - cameraWorldPoints[0].lateral,
+        )
     )
     : 0
   const unitFactor = measurementUnit === 'ft' ? 3.28084 : measurementUnit === 'in' ? 39.3701 : measurementUnit === 'cm' ? 100 : 1
-  const measuredDistance = measuredDistanceMeters * unitFactor
+  const measuredDistance = Math.min(12, measuredDistanceMeters) * unitFactor
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
   const locationCaptures = useMemo(() => sessions.flatMap(session =>
@@ -896,7 +901,7 @@ export default function App() {
     try {
       const saved = await saveFeatureData({ measurements: next })
       setMeasurements(saved.measurements || next)
-      setCaptureStatus(`Measurement saved: ${measuredDistance.toFixed(2)} ${measurementUnit}`)
+      setCaptureStatus(`Estimated measurement saved: ${measuredDistance.toFixed(2)} ${measurementUnit}`)
       window.setTimeout(() => setCaptureStatus(''), 2600)
       setMeasurementMode(false)
       resetCameraMeasurement()
@@ -1728,7 +1733,7 @@ export default function App() {
                     <div className="measurement-prompt">
                       {measurementPoints.length < 2
                           ? 'Tap both ends of the distance to measure'
-                          : `${measuredDistance.toFixed(2)} ${measurementUnit}`}
+                          : `Estimated ${measuredDistance.toFixed(2)} ${measurementUnit}`}
                     </div>
                   </div>
                 )}
