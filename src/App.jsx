@@ -716,7 +716,7 @@ export default function App() {
     return created
   }
 
-  const addCapture = async (blob, type) => {
+  const addCapture = async (blob, type, annotation = null) => {
     let targetSessionId = sessionId
     if (!targetSessionId) {
       const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
@@ -786,6 +786,9 @@ export default function App() {
     form.append('file', blob, `${type}-${Date.now()}.${type === 'video' ? 'webm' : 'jpg'}`)
     form.append('type', type)
     form.append('name', type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`)
+    if (annotation) {
+      form.append('annotation', JSON.stringify(annotation))
+    }
     const location = await getCurrentLocation()
     if (location) {
       form.append('latitude', String(location.latitude))
@@ -803,6 +806,7 @@ export default function App() {
         type,
         name: type === 'photo' ? `Photo ${new Date().toLocaleTimeString()}` : `Video ${new Date().toLocaleTimeString()}`,
         location,
+        annotation,
         capturedAt: new Date().toISOString(),
       }
       await saveOfflineCapture(offlineCapture)
@@ -831,18 +835,72 @@ export default function App() {
       setError((await response.json()).error || 'Could not submit media.')
       return
     }
-    setCaptureStatus(type === 'video' ? 'Video captured and saved.' : 'Photo taken and saved.')
-    window.setTimeout(() => setCaptureStatus(''), 2600)
+    const savedMedia = await response.json().catch(() => null)
+    setCaptures(current => savedMedia ? [savedMedia, ...current.filter(item => item.id !== savedMedia.id)] : current)
+    setCaptureStatus(type === 'video' ? 'Video captured and saved to project.' : 'Photo taken and saved to project.')
+    window.setTimeout(() => setCaptureStatus(''), 3200)
     await openWalk(targetSessionId)
   }
 
   const takePhoto = () => {
     if (!cameraOn || !videoRef.current) return
+    setCaptureStatus('Photo taken. Saving to project…')
     const canvas = document.createElement('canvas')
     canvas.width = videoRef.current.videoWidth || 1280
     canvas.height = videoRef.current.videoHeight || 720
-    canvas.getContext('2d').drawImage(videoRef.current, 0, 0, canvas.width, canvas.height)
-    canvas.toBlob(blob => blob && addCapture(blob, 'photo'), 'image/jpeg', 0.88)
+    const context = canvas.getContext('2d')
+    context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height)
+    const annotation = measurementMode && measurementPoints.length === 2
+      ? {
+          kind: 'camera-measurement',
+          points: measurementPoints,
+          distance: Number(measuredDistance.toFixed(2)),
+          unit: measurementUnit,
+          calibrated: Boolean(measurementCalibration),
+        }
+      : null
+    if (annotation) {
+      const [first, second] = annotation.points
+      const x1 = first.x * canvas.width
+      const y1 = first.y * canvas.height
+      const x2 = second.x * canvas.width
+      const y2 = second.y * canvas.height
+      context.save()
+      context.strokeStyle = '#22d3ee'
+      context.fillStyle = '#22d3ee'
+      context.lineWidth = Math.max(4, canvas.width / 260)
+      context.beginPath()
+      context.moveTo(x1, y1)
+      context.lineTo(x2, y2)
+      context.stroke()
+      const radius = Math.max(7, canvas.width / 150)
+      for (const point of [first, second]) {
+        context.beginPath()
+        context.arc(point.x * canvas.width, point.y * canvas.height, radius, 0, Math.PI * 2)
+        context.fill()
+        context.strokeStyle = '#fff'
+        context.stroke()
+      }
+      const label = `${annotation.distance.toFixed(2)} ${annotation.unit}`
+      context.font = `700 ${Math.max(22, canvas.width / 42)}px Inter, sans-serif`
+      const metrics = context.measureText(label)
+      const labelX = (x1 + x2) / 2
+      const labelY = (y1 + y2) / 2 - radius * 2
+      context.fillStyle = 'rgba(8,145,178,.92)'
+      context.fillRect(labelX - metrics.width / 2 - 12, labelY - 28, metrics.width + 24, 36)
+      context.fillStyle = '#fff'
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.fillText(label, labelX, labelY - 10)
+      context.restore()
+    }
+    canvas.toBlob(blob => {
+      if (!blob) {
+        setError('Could not create the photo. Please try again.')
+        return
+      }
+      addCapture(blob, 'photo', annotation)
+    }, 'image/jpeg', 0.92)
   }
 
   const startRecording = () => {

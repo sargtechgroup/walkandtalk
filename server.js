@@ -562,6 +562,14 @@ app.post('/api/walks/:walkId/media', authenticate, upload.single('file'), (req, 
   const companyId = getRequestCompanyId(req, data)
   const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === companyId)
   if (!session) return res.status(404).json({ error: 'Walk not found.' })
+  let annotation = null
+  if (req.body.annotation) {
+    try {
+      annotation = JSON.parse(req.body.annotation)
+    } catch {
+      return res.status(400).json({ error: 'Invalid measurement annotation.' })
+    }
+  }
   const media = {
     id: String(Date.now()),
     sessionId: session.id,
@@ -573,6 +581,7 @@ app.post('/api/walks/:walkId/media', authenticate, upload.single('file'), (req, 
     latitude: req.body.latitude ? Number(req.body.latitude) : null,
     longitude: req.body.longitude ? Number(req.body.longitude) : null,
     locationAccuracy: req.body.locationAccuracy ? Number(req.body.locationAccuracy) : null,
+    annotation,
     capturedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   }
