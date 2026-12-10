@@ -166,6 +166,7 @@ export default function App() {
   const [captureStatus, setCaptureStatus] = useState('')
   const [showProjectModal, setShowProjectModal] = useState(false)
   const [newProject, setNewProject] = useState({ name: '', number: '', location: '' })
+  const [editingProjectId, setEditingProjectId] = useState('')
   const [installPrompt, setInstallPrompt] = useState(null)
   const [locationStatus, setLocationStatus] = useState('GPS location will be recorded with each capture')
   const [notifications, setNotifications] = useState([])
@@ -540,8 +541,9 @@ export default function App() {
     event.preventDefault()
     if (!newProject.name.trim()) return
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
-    const response = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
-      method: 'POST',
+    const endpoint = editingProjectId ? `/api/projects/${editingProjectId}` : '/api/projects'
+    const response = await fetch(`${endpoint}${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+      method: editingProjectId ? 'PATCH' : 'POST',
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify(newProject),
     })
@@ -550,10 +552,30 @@ export default function App() {
       return
     }
     const created = await response.json()
-    setProjects(current => [...current, created])
+    setProjects(current => editingProjectId
+      ? current.map(item => item.id === editingProjectId ? created : item)
+      : [...current, created])
     setProjectId(created.id)
     setNewProject({ name: '', number: '', location: '' })
+    setEditingProjectId('')
     setShowProjectModal(false)
+  }
+
+  const editSelectedProject = () => {
+    if (!project) return
+    setNewProject({
+      name: project.name || '',
+      number: project.number || '',
+      location: project.location || '',
+    })
+    setEditingProjectId(project.id)
+    setShowProjectModal(true)
+  }
+
+  const openNewProject = () => {
+    setEditingProjectId('')
+    setNewProject({ name: '', number: '', location: '' })
+    setShowProjectModal(true)
   }
 
   const openWalk = async walkId => {
@@ -1380,7 +1402,7 @@ export default function App() {
             Notifications
             {notifications.length > 0 && <span>{notifications.length}</span>}
           </button>
-          <button className="primary" onClick={() => setShowProjectModal(true)}>+ New project</button>
+          <button className="primary" onClick={openNewProject}>+ New project</button>
           {authUser?.role === 'admin' && (
             <button type="button" className="add-user-button" onClick={() => setShowUserModal(true)}>+ User</button>
           )}
@@ -1425,6 +1447,7 @@ export default function App() {
           {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
         </select>
         {project?.location && <span className="location">{project.location}</span>}
+        {project && <button type="button" className="project-edit-button" onClick={editSelectedProject}>Edit project</button>}
       </nav>
 
       {error && <div className="error">{error}</div>}
@@ -1456,7 +1479,7 @@ export default function App() {
               <button type="button" onClick={() => { setPwaView('map'); setPwaMenuOpen(false) }}><span>M</span>Map</button>
               <button type="button" onClick={() => { setShowFeatureHub(true); setPwaMenuOpen(false) }}><span>F</span>Features</button>
               <button type="button" onClick={() => { openChecklistSetup(); setPwaMenuOpen(false) }}><span>C</span>Checklist</button>
-              <button type="button" onClick={() => { setShowProjectModal(true); setPwaMenuOpen(false) }}><span>+</span>New project</button>
+              <button type="button" onClick={() => { openNewProject(); setPwaMenuOpen(false) }}><span>+</span>New project</button>
               {sessionId && <button type="button" onClick={() => { generateWalkReport(); setPwaMenuOpen(false) }}><span>R</span>Report</button>}
               {authUser?.role === 'admin' && <button type="button" onClick={() => { setShowUserModal(true); setPwaMenuOpen(false) }}><span>U</span>Add user</button>}
               <button type="button" onClick={logout}><span>X</span>Sign out</button>
@@ -1847,15 +1870,15 @@ export default function App() {
       </main>
 
       {showProjectModal && (
-        <div className="modal-backdrop" onMouseDown={() => setShowProjectModal(false)}>
+        <div className="modal-backdrop" onMouseDown={() => { setShowProjectModal(false); setEditingProjectId(''); setNewProject({ name: '', number: '', location: '' }) }}>
           <form className="modal" onSubmit={createProject} onMouseDown={event => event.stopPropagation()}>
-            <h2>Add project</h2>
+            <h2>{editingProjectId ? 'Edit project' : 'Add project'}</h2>
             <label>Project name<input required value={newProject.name} onChange={event => setNewProject({ ...newProject, name: event.target.value })} /></label>
             <label>Project number<input value={newProject.number} onChange={event => setNewProject({ ...newProject, number: event.target.value })} /></label>
             <label>Location<input value={newProject.location} onChange={event => setNewProject({ ...newProject, location: event.target.value })} /></label>
             <div className="modal-actions">
-              <button type="button" onClick={() => setShowProjectModal(false)}>Cancel</button>
-              <button className="primary" type="submit">Add project</button>
+              <button type="button" onClick={() => { setShowProjectModal(false); setEditingProjectId(''); setNewProject({ name: '', number: '', location: '' }) }}>Cancel</button>
+              <button className="primary" type="submit">{editingProjectId ? 'Save project' : 'Add project'}</button>
             </div>
           </form>
         </div>

@@ -437,10 +437,27 @@ app.post('/api/projects', authenticate, (req, res) => {
     name: req.body.name.trim(),
     number: String(req.body.number || '').trim(),
     location: String(req.body.location || '').trim(),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   }
   data.projects.push(project)
   writeData(data)
   res.status(201).json(project)
+})
+
+app.patch('/api/projects/:projectId', authenticate, (req, res) => {
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  const project = data.projects.find(item => item.id === req.params.projectId && item.companyId === companyId)
+  if (!project) return res.status(404).json({ error: 'Project not found.' })
+  const name = req.body.name === undefined ? project.name : String(req.body.name).trim()
+  if (!name) return res.status(400).json({ error: 'Project name is required.' })
+  project.name = name
+  if (req.body.number !== undefined) project.number = String(req.body.number).trim()
+  if (req.body.location !== undefined) project.location = String(req.body.location).trim()
+  project.updatedAt = new Date().toISOString()
+  writeData(data)
+  res.json(project)
 })
 
 app.get('/api/projects/:projectId/walks', authenticate, (req, res) => {
@@ -655,6 +672,42 @@ app.patch('/api/feature-data', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
   const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists']
+  const companyProjectIds = new Set(
+    data.projects.filter(project => project.companyId === companyId).map(project => project.id)
+  )
+  const projectScopedSections = new Set(['tasks', 'clientAccess', 'agreements', 'measurements', 'checklists'])
+  for (const section of projectScopedSections) {
+    if (!Array.isArray(req.body[section])) continue
+    const invalidProject = req.body[section].find(item => item.projectId && !companyProjectIds.has(String(item.projectId)))
+    if (invalidProject) {
+      return res.status(400).json({ error: `Invalid project for ${section}.` })
+    }
+  }
+  if (Array.isArray(req.body.checklists)) {
+    const allowedEvidence = new Set(['none', 'photo', 'video', 'either'])
+    for (const checklist of req.body.checklists) {
+      if (!checklist.name || !companyProjectIds.has(String(checklist.projectId))) {
+        return res.status(400).json({ error: 'Each checklist requires a valid project and name.' })
+      }
+      if (!Array.isArray(checklist.items) || checklist.items.length === 0) {
+        return res.status(400).json({ error: 'Each checklist requires at least one task.' })
+      }
+      for (const task of checklist.items) {
+        if (!String(task.text || '').trim() || !allowedEvidence.has(task.evidence)) {
+          return res.status(400).json({ error: 'Checklist tasks require text and a valid evidence type.' })
+        }
+        const evidenceIds = Array.isArray(task.evidenceMediaIds) ? task.evidenceMediaIds : []
+        const validEvidence = evidenceIds.every(mediaId => {
+          const media = data.media.find(item => item.id === String(mediaId) && item.companyId === companyId)
+          const session = media && data.sessions.find(item => item.id === media.sessionId && item.companyId === companyId)
+          return session?.projectId === String(checklist.projectId)
+        })
+        if (!validEvidence) {
+          return res.status(400).json({ error: 'Checklist evidence must belong to the assigned project.' })
+        }
+      }
+    }
+  }
   const response = {}
   sections.forEach(section => {
     if (!Array.isArray(req.body[section])) return
