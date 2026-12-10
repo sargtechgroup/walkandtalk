@@ -260,6 +260,8 @@ export default function App() {
   })
   const [templateProjectIds, setTemplateProjectIds] = useState([])
   const [clientAccess, setClientAccess] = useState([])
+  const [showClientShareModal, setShowClientShareModal] = useState(false)
+  const [clientShareDraft, setClientShareDraft] = useState({ name: '', email: '' })
   const [agreements, setAgreements] = useState([])
   const [measurements, setMeasurements] = useState([])
   const [translations, setTranslations] = useState([])
@@ -1311,6 +1313,44 @@ export default function App() {
     setShowTemplateModal(false)
   }
 
+  const createClientShare = async event => {
+    event.preventDefault()
+    if (!projectId || !clientShareDraft.name.trim()) {
+      setError('Select a project and enter a client name.')
+      return
+    }
+    const token = crypto.randomUUID()
+    const share = {
+      id: token,
+      name: clientShareDraft.name.trim(),
+      email: clientShareDraft.email.trim(),
+      projectId,
+      live: true,
+      createdAt: new Date().toISOString(),
+    }
+    const next = [...clientAccess, share]
+    const saved = await saveFeatureData({ clientAccess: next })
+    setClientAccess(saved.clientAccess || next)
+    setClientShareDraft({ name: '', email: '' })
+    const link = `${window.location.origin}/?client=${encodeURIComponent(token)}`
+    await navigator.clipboard?.writeText(link)
+    setCaptureStatus('Client share created and link copied.')
+    window.setTimeout(() => setCaptureStatus(''), 3000)
+  }
+
+  const toggleClientShare = async share => {
+    const next = clientAccess.map(item => item.id === share.id ? { ...item, live: !item.live } : item)
+    const saved = await saveFeatureData({ clientAccess: next })
+    setClientAccess(saved.clientAccess || next)
+  }
+
+  const copyClientShareLink = async token => {
+    const link = `${window.location.origin}/?client=${encodeURIComponent(token)}`
+    await navigator.clipboard?.writeText(link)
+    setCaptureStatus('Client link copied.')
+    window.setTimeout(() => setCaptureStatus(''), 2200)
+  }
+
   const saveChecklist = async event => {
     event.preventDefault()
     const items = checklistDraft.items
@@ -1908,6 +1948,7 @@ export default function App() {
               <button type="button" onClick={() => { setPwaView('captures'); setPwaMenuOpen(false) }}><span>P</span>Captures</button>
               <button type="button" onClick={() => { setPwaView('map'); setPwaMenuOpen(false) }}><span>M</span>Map</button>
               <button type="button" onClick={() => { setShowFeatureHub(true); setPwaMenuOpen(false) }}><span>F</span>Features</button>
+              <button type="button" onClick={() => { setShowClientShareModal(true); setPwaMenuOpen(false) }}><span>S</span>Client share</button>
               <button type="button" onClick={() => { openChecklistSetup(); setPwaMenuOpen(false) }}><span>C</span>Checklist</button>
               <button type="button" onClick={() => { openNewProject(); setPwaMenuOpen(false) }}><span>+</span>New project</button>
               {project && <button type="button" onClick={() => { openReportBuilder(); setPwaMenuOpen(false) }}><span>R</span>Report</button>}
@@ -1954,7 +1995,7 @@ export default function App() {
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>V</span>Voice proposals</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>T</span>Crew tasks</button>
           <button type="button" onClick={() => openTemplateEditor()}><span>W</span>Workflow templates</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>A</span>Client access</button>
+          <button type="button" onClick={() => setShowClientShareModal(true)}><span>A</span>Client access</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>M</span>Measurements</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>S</span>Agreements</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>L</span>Translation</button>
@@ -2575,25 +2616,12 @@ export default function App() {
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>
                 <h3>Client access</h3>
-                <form className="feature-inline-form" onSubmit={event => event.preventDefault()}>
-                  <input value={featureDraft.client} onChange={event => setFeatureDraft({ ...featureDraft, client: event.target.value })} placeholder="Client name or email…" />
-                  <button type="button" onClick={async () => {
-                    if (!featureDraft.client.trim()) return
-                    const token = crypto.randomUUID()
-                    const next = [...clientAccess, { id: token, name: featureDraft.client.trim(), projectId, live: true }]
-                    setClientAccess(next)
-                    setFeatureDraft(current => ({ ...current, client: '' }))
-                    await saveFeatureData({ clientAccess: next })
-                  }}>Grant</button>
-                </form>
+                <p>Create a secure project link for a client and revoke it at any time.</p>
+                <button type="button" onClick={() => setShowClientShareModal(true)}>Create client share</button>
                 {clientAccess.map(client => (
                   <div className="feature-list-row" key={client.id}>
                     <span>{client.name}</span>
-                    <button type="button" onClick={async () => {
-                      const link = `${window.location.origin}/?client=${encodeURIComponent(client.id)}`
-                      await navigator.clipboard?.writeText(link)
-                      setError('Client live-link copied.')
-                    }}>Copy link</button>
+                    <button type="button" onClick={() => copyClientShareLink(client.id)}>Copy link</button>
                   </div>
                 ))}
               </div>
@@ -2753,6 +2781,37 @@ export default function App() {
               <button type="submit" className="primary">Print / Save PDF</button>
             </div>
           </form>
+        </div>
+      )}
+      {showClientShareModal && (
+        <div className="modal-backdrop" onMouseDown={() => setShowClientShareModal(false)}>
+          <div className="client-share-modal" onMouseDown={event => event.stopPropagation()}>
+            <div className="checklist-modal-header">
+              <div><span>Project portal</span><h2>Client shares</h2></div>
+              <button type="button" onClick={() => setShowClientShareModal(false)}>Close</button>
+            </div>
+            <p className="client-share-project">Sharing <strong>{project?.name || 'Select a project'}</strong></p>
+            <form className="client-share-create" onSubmit={createClientShare}>
+              <input required value={clientShareDraft.name} onChange={event => setClientShareDraft({ ...clientShareDraft, name: event.target.value })} placeholder="Client name" />
+              <input type="email" value={clientShareDraft.email} onChange={event => setClientShareDraft({ ...clientShareDraft, email: event.target.value })} placeholder="Client email (optional)" />
+              <button className="primary" type="submit" disabled={!project}>Create & copy link</button>
+            </form>
+            <div className="client-share-list">
+              {clientAccess.filter(item => item.projectId === projectId).map(item => (
+                <article key={item.id}>
+                  <div>
+                    <strong>{item.name}</strong>
+                    <span>{item.email || 'Project-only access'} · {item.live ? 'Active' : 'Revoked'}</span>
+                  </div>
+                  <div className="client-share-controls">
+                    <button type="button" onClick={() => copyClientShareLink(item.id)} disabled={!item.live}>Copy</button>
+                    <button type="button" className={item.live ? 'revoke' : ''} onClick={() => toggleClientShare(item)}>{item.live ? 'Revoke' : 'Restore'}</button>
+                  </div>
+                </article>
+              ))}
+              {clientAccess.filter(item => item.projectId === projectId).length === 0 && <p>No client links for this project yet.</p>}
+            </div>
+          </div>
         </div>
       )}
       {showChecklistModal && (
