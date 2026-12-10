@@ -322,11 +322,11 @@ export default function App() {
   const cameraGroundPoint = point => {
     const verticalFov = 48 * Math.PI / 180
     const horizontalFov = 78 * Math.PI / 180
-    const deviceInclination = (devicePitch - 90) * Math.PI / 180
+    const safePitch = Number.isFinite(devicePitch) && devicePitch > 5 && devicePitch < 85 ? devicePitch : 65
+    const deviceInclination = (safePitch - 90) * Math.PI / 180
     const verticalAngle = (0.5 - point.y) * verticalFov - deviceInclination
     const horizontalAngle = (point.x - 0.5) * horizontalFov
-    const downwardAngle = -verticalAngle
-    if (downwardAngle <= (2 * Math.PI / 180)) return null
+    const downwardAngle = Math.min(70 * Math.PI / 180, Math.max(2.5 * Math.PI / 180, -verticalAngle))
     const depth = Math.max(0.1, 1.55 / Math.tan(downwardAngle))
     return {
       depth,
@@ -1751,14 +1751,23 @@ export default function App() {
                   onClick={() => setNightVision(current => !current)}
                   disabled={!cameraOn}
                   aria-label="Toggle night vision"
-                >☾</button>
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20.2 14.4A8.5 8.5 0 0 1 9.6 3.8 8.6 8.6 0 1 0 20.2 14.4Z" />
+                  </svg>
+                </button>
                 {torchSupported && (
                   <button
                     type="button"
                     className={`camera-light-button ${torchOn ? 'active' : ''}`}
                     onClick={toggleTorch}
                     aria-label="Toggle flashlight"
-                  >⚡</button>
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 2h6l1 5-2 3v11a2 2 0 0 1-4 0V10L8 7l1-5Z" />
+                      <path d="M5 6h3M16 6h3M4 2l3 3M20 2l-3 3" />
+                    </svg>
+                  </button>
                 )}
                 <button
                   type="button"
