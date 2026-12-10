@@ -1447,7 +1447,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'} ${isInstalledApp && pwaView === 'camera' ? 'pwa-camera-active' : ''} ${isInstalledApp && pwaMenuOpen ? 'pwa-menu-open' : ''} ${!isInstalledApp && !sessionId ? 'map-active' : ''}`}>
+    <div className={`app-shell ${isInstalledApp ? 'pwa-shell' : 'browser-shell'} ${isInstalledApp ? `pwa-view-${pwaView}` : ''} ${isInstalledApp && pwaView === 'camera' ? 'pwa-camera-active' : ''} ${isInstalledApp && pwaMenuOpen ? 'pwa-menu-open' : ''} ${!isInstalledApp && !sessionId ? 'map-active' : ''}`}>
       {isLoading && (
         <div className="loading-overlay" role="status" aria-label="Loading">
           <div className="loading-w">W</div>
