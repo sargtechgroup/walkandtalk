@@ -167,6 +167,7 @@ export default function App() {
   const [torchOn, setTorchOn] = useState(false)
   const [torchSupported, setTorchSupported] = useState(false)
   const [cameraFocusDistance, setCameraFocusDistance] = useState(1)
+  const [cameraFocusAvailable, setCameraFocusAvailable] = useState(false)
   const [comment, setComment] = useState('')
   const [marker, setMarker] = useState(null)
   const [error, setError] = useState('')
@@ -550,7 +551,10 @@ export default function App() {
       const videoTrack = stream.getVideoTracks()[0]
       setTorchSupported(Boolean(videoTrack?.getCapabilities?.()?.torch))
       const focusDistance = videoTrack?.getSettings?.()?.focusDistance
-      if (Number.isFinite(focusDistance) && focusDistance > 0) setCameraFocusDistance(focusDistance)
+      if (Number.isFinite(focusDistance) && focusDistance > 0) {
+        setCameraFocusDistance(focusDistance)
+        setCameraFocusAvailable(true)
+      }
       if (videoRef.current) {
         videoRef.current.srcObject = stream
         await videoRef.current.play()
@@ -869,7 +873,12 @@ export default function App() {
     }
     setMeasurementPoints(current => current.length >= 2 ? [point] : [...current, point])
     const focusDistance = streamRef.current?.getVideoTracks()[0]?.getSettings?.()?.focusDistance
-    if (Number.isFinite(focusDistance) && focusDistance > 0) setCameraFocusDistance(focusDistance)
+    if (Number.isFinite(focusDistance) && focusDistance > 0) {
+      setCameraFocusDistance(focusDistance)
+      setCameraFocusAvailable(true)
+    } else {
+      setCameraFocusAvailable(false)
+    }
   }
 
   const resetCameraMeasurement = () => {
@@ -877,8 +886,8 @@ export default function App() {
   }
 
   const saveCameraMeasurement = async () => {
-    if (!projectId || !measuredDistance) {
-      setError('Tap two valid ground points to measure before saving.')
+    if (!cameraFocusAvailable || !projectId || !measuredDistance) {
+      setError('This camera is not reporting focus distance. Move the camera to refocus or use a depth/AR-capable device.')
       return
     }
     const next = [...measurements, {
@@ -890,6 +899,7 @@ export default function App() {
       measurementPoints,
       cameraPitch: devicePitch,
       cameraFocusDistance,
+      confidence: cameraFocusAvailable ? 'camera-focus' : 'estimated',
       projectId,
       createdAt: new Date().toISOString(),
     }]
@@ -1733,13 +1743,15 @@ export default function App() {
                           top: `${((measurementPoints[0].y + measurementPoints[1].y) / 2) * 100}%`,
                         }}
                       >
-                        {measuredDistance.toFixed(2)} {measurementUnit}
+                        ≈ {measuredDistance.toFixed(2)} {measurementUnit}
                       </span>
                     )}
                     <div className="measurement-prompt">
                       {measurementPoints.length < 2
                           ? 'Tap both ends of the distance to measure'
-                          : `Estimated ${measuredDistance.toFixed(2)} ${measurementUnit}`}
+                          : cameraFocusAvailable
+                            ? `${measuredDistance.toFixed(2)} ${measurementUnit}`
+                            : 'Camera focus unavailable — this estimate is not reliable'}
                     </div>
                   </div>
                 )}
@@ -1809,8 +1821,8 @@ export default function App() {
                     <option value="m">m</option>
                     <option value="cm">cm</option>
                   </select>
-                  <span className="measurement-result">{measuredDistance ? `${measuredDistance.toFixed(2)} ${measurementUnit}` : 'Tap two points'}</span>
-                  <button type="button" disabled={!measuredDistance} onClick={saveCameraMeasurement}>Save</button>
+                  <span className="measurement-result">{measuredDistance ? `≈ ${measuredDistance.toFixed(2)} ${measurementUnit}` : 'Tap two points'}</span>
+                  <button type="button" disabled={!measuredDistance || !cameraFocusAvailable} onClick={saveCameraMeasurement}>Save</button>
                   <button type="button" onClick={resetCameraMeasurement}>Reset</button>
                 </div>
               )}
