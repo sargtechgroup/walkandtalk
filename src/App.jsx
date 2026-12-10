@@ -150,6 +150,7 @@ export default function App() {
   const streamRef = useRef(null)
   const recorderRef = useRef(null)
   const chunksRef = useRef([])
+  const pendingCaptureSessionRef = useRef(null)
 
   const [projects, setProjects] = useState([])
   const [projectId, setProjectId] = useState('')
@@ -159,6 +160,7 @@ export default function App() {
   const [selectedCapture, setSelectedCapture] = useState(null)
   const [cameraOn, setCameraOn] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [savingCapture, setSavingCapture] = useState(false)
   const [measurementMode, setMeasurementMode] = useState(false)
   const [measurementCalibrationMode, setMeasurementCalibrationMode] = useState(false)
   const [measurementPoints, setMeasurementPoints] = useState([])
@@ -749,8 +751,11 @@ export default function App() {
   }
 
   const addCapture = async (blob, type, annotation = null) => {
+    setSavingCapture(true)
     let targetSessionId = sessionId
     if (!targetSessionId) {
+      if (!pendingCaptureSessionRef.current) {
+        pendingCaptureSessionRef.current = (async () => {
       const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
       let targetProject = project || (projectId ? projects.find(item => item.id === projectId) || { id: projectId } : null)
       if (!targetProject) {
@@ -812,7 +817,18 @@ export default function App() {
       setSessionId(createdWalk.id)
       setCaptures([])
       setSelectedCapture(null)
-      targetSessionId = createdWalk.id
+      return createdWalk.id
+        })()
+      }
+      try {
+        targetSessionId = await pendingCaptureSessionRef.current
+      } finally {
+        pendingCaptureSessionRef.current = null
+      }
+      if (!targetSessionId) {
+        setSavingCapture(false)
+        return
+      }
     }
     const form = new FormData()
     form.append('file', blob, `${type}-${Date.now()}.${type === 'video' ? 'webm' : 'jpg'}`)
@@ -849,33 +865,79 @@ export default function App() {
       })
       setCaptureStatus(type === 'video' ? 'Video captured offline. It will sync.' : 'Photo taken offline. It will sync.')
       window.setTimeout(() => setCaptureStatus(''), 2600)
+      setSavingCapture(false)
       setError('Captured offline. It will sync automatically when connection returns.')
       return
     }
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
-    const response = await fetch(`/api/walks/${targetSessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: form,
-    })
+    let response
+    try {
+      response = await fetch(`/api/walks/${targetSessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: form,
+      })
+    } catch {
+      const retryCapture = {
+        id: `offline-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        sessionId: targetSessionId,
+        blob,
+        type,
+        name: type === 'photo' ? `Photo retry ${new Date().toLocaleTimeString()}` : `Video retry ${new Date().toLocaleTimeString()}`,
+        annotation,
+        capturedAt: new Date().toISOString(),
+      }
+      await saveOfflineCapture(retryCapture)
+      setOfflineQueue(current => {
+        const next = [...current, retryCapture]
+        localStorage.setItem('walk-offline-queue', JSON.stringify(next.map(item => ({ ...item, blob: null }))))
+        return next
+      })
+      setSavingCapture(false)
+      setError('Upload interrupted. Capture queued safely and will retry automatically.')
+      return
+    }
     if (!response.ok) {
       if (response.status === 401) {
         clearAuthSession()
         setError('Session expired. Please sign in again.')
+        setSavingCapture(false)
         return
       }
       setError((await response.json()).error || 'Could not submit media.')
+      const retryCapture = {
+        id: `offline-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        sessionId: targetSessionId,
+        blob,
+        type,
+        name: type === 'photo' ? `Photo retry ${new Date().toLocaleTimeString()}` : `Video retry ${new Date().toLocaleTimeString()}`,
+        annotation,
+        capturedAt: new Date().toISOString(),
+      }
+      await saveOfflineCapture(retryCapture)
+      setOfflineQueue(current => {
+        const next = [...current, retryCapture]
+        localStorage.setItem('walk-offline-queue', JSON.stringify(next.map(item => ({ ...item, blob: null }))))
+        return next
+      })
+      setSavingCapture(false)
       return
     }
     const savedMedia = await response.json().catch(() => null)
     setCaptures(current => savedMedia ? [savedMedia, ...current.filter(item => item.id !== savedMedia.id)] : current)
     setCaptureStatus(type === 'video' ? 'Video captured and saved to project.' : 'Photo taken and saved to project.')
     window.setTimeout(() => setCaptureStatus(''), 3200)
-    await openWalk(targetSessionId)
+    setSavingCapture(false)
+    if (isInstalledApp) {
+      setSelectedCapture(savedMedia || null)
+      setPwaView('camera')
+    } else {
+      await openWalk(targetSessionId)
+    }
   }
 
   const takePhoto = () => {
-    if (!cameraOn || !videoRef.current) return
+    if (!cameraOn || !videoRef.current || savingCapture) return
     setCaptureStatus('Photo taken. Saving to project…')
     const canvas = document.createElement('canvas')
     canvas.width = videoRef.current.videoWidth || 1280
@@ -1426,23 +1488,30 @@ export default function App() {
       form.append('file', item.blob, `${item.type}-${Date.now()}.${item.type === 'video' ? 'webm' : 'jpg'}`)
       form.append('type', item.type)
       form.append('name', item.name)
+      if (item.annotation) form.append('annotation', JSON.stringify(item.annotation))
       if (item.location) {
         form.append('latitude', String(item.location.latitude))
         form.append('longitude', String(item.location.longitude))
         form.append('locationAccuracy', String(item.location.accuracy))
       }
-      const response = await fetch(`/api/walks/${item.sessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
-        method: 'POST',
-        headers: authHeaders,
-        body: form,
-      })
-      if (response.status === 401) {
-        clearAuthSession()
-        setError('Session expired. Please sign in again.')
-        break
-      }
-      if (response.ok) {
-        await deleteOfflineCapture(item.id)
+      try {
+        const response = await fetch(`/api/walks/${item.sessionId}/media${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: form,
+        })
+        if (response.status === 401) {
+          clearAuthSession()
+          setError('Session expired. Please sign in again.')
+          break
+        }
+        if (response.ok) {
+          await deleteOfflineCapture(item.id)
+        } else {
+          setError(`Offline capture sync will retry: ${(await response.json().catch(() => null))?.error || 'upload failed'}`)
+        }
+      } catch {
+        setError('Offline capture sync will retry when the connection is stable.')
       }
     }
     const remaining = await getOfflineCaptures()
@@ -2127,10 +2196,13 @@ export default function App() {
                   <button className="start-camera" onClick={startCamera}>Start camera</button>
                 )}
                 {recording && <span className="recording">● Recording</span>}
+                {recording && (
+                  <span className="walk-mode-hint">Walk mode · tap photo anytime</span>
+                )}
               </div>
 
               <div className="controls">
-                <button className="capture-photo" onClick={takePhoto} disabled={!cameraOn} aria-label="Take photo">●</button>
+                <button className="capture-photo" onClick={takePhoto} disabled={!cameraOn || savingCapture} aria-label="Take photo">{savingCapture ? '…' : '●'}</button>
                 <button
                   type="button"
                   className={`camera-light-button ${nightVision ? 'active' : ''}`}
@@ -2174,7 +2246,7 @@ export default function App() {
                 >↔</button>
                 {recording
                   ? <button className="stop-video" onClick={stopRecording}>■</button>
-                  : <button className="capture-video" onClick={startRecording} disabled={!cameraOn}>●</button>}
+                  : <button className="capture-video" onClick={startRecording} disabled={!cameraOn || savingCapture}>●</button>}
               </div>
               {measurementMode && (
                 <div className="measurement-panel">
