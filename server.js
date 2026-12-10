@@ -42,6 +42,7 @@ const initialData = {
   measurements: [],
   translations: [],
   proposals: [],
+  reports: [],
   checklists: [],
 }
 
@@ -66,6 +67,7 @@ function readData() {
   data.measurements ||= []
   data.translations ||= []
   data.proposals ||= []
+  data.reports ||= []
   data.checklists ||= []
   data.companies ||= []
   data.users ||= []
@@ -677,17 +679,18 @@ app.get('/api/feature-data', authenticate, (req, res) => {
     translations: data.translations.filter(item => item.companyId === companyId),
     checklists: data.checklists.filter(item => item.companyId === companyId),
     proposals: data.proposals.filter(item => item.companyId === companyId),
+    reports: data.reports.filter(item => item.companyId === companyId),
   })
 })
 
 app.patch('/api/feature-data', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
-  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists', 'proposals']
+  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists', 'proposals', 'reports']
   const companyProjectIds = new Set(
     data.projects.filter(project => project.companyId === companyId).map(project => project.id)
   )
-  const projectScopedSections = new Set(['tasks', 'clientAccess', 'agreements', 'measurements', 'checklists', 'proposals'])
+  const projectScopedSections = new Set(['tasks', 'clientAccess', 'agreements', 'measurements', 'checklists', 'proposals', 'reports'])
   for (const section of projectScopedSections) {
     if (!Array.isArray(req.body[section])) continue
     const invalidProject = req.body[section].find(item => item.projectId && !companyProjectIds.has(String(item.projectId)))

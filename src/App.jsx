@@ -228,6 +228,23 @@ export default function App() {
   const [maintenancePlans, setMaintenancePlans] = useState([])
   const [proposalText, setProposalText] = useState(() => localStorage.getItem('walk-proposal') || '')
   const [proposals, setProposals] = useState([])
+  const [reports, setReports] = useState([])
+  const [showReportModal, setShowReportModal] = useState(false)
+  const [reportDraft, setReportDraft] = useState({
+    title: '',
+    clientName: '',
+    clientEmail: '',
+    clientPhone: '',
+    clientAddress: '',
+    notes: '',
+    taxPercent: 0,
+    taxMode: 'automatic',
+    manualTax: 0,
+    manualTotal: 0,
+    customFields: [{ id: 'report-field-1', label: '', value: '' }],
+    lineItems: [{ id: 'report-item-1', description: '', quantity: 1, rate: 0 }],
+    photoIds: [],
+  })
   const [proposalRecording, setProposalRecording] = useState(false)
   const proposalRecorderRef = useRef(null)
   const proposalRecognitionRef = useRef(null)
@@ -1414,6 +1431,7 @@ export default function App() {
         setTranslations(data.translations || [])
         setProjectChecklists(data.checklists || [])
         setProposals(data.proposals || [])
+        setReports(data.reports || [])
       })
       .catch(err => {
         if (err.message === 'Session expired. Please sign in again.') {
@@ -1450,19 +1468,37 @@ export default function App() {
     openMaintenance()
   }, [authUser?.platformRole])
 
-  const generateWalkReport = () => {
-    if (!sessionId) {
-      setError('Select a walk before generating a report.')
-      return
-    }
+  const reportSubtotal = reportDraft.lineItems.reduce((total, item) =>
+    total + (Number(item.quantity) || 0) * (Number(item.rate) || 0), 0)
+  const reportTax = reportDraft.taxMode === 'manual'
+    ? Number(reportDraft.manualTax) || 0
+    : reportSubtotal * ((Number(reportDraft.taxPercent) || 0) / 100)
+  const reportTotal = reportDraft.taxMode === 'manual' && Number(reportDraft.manualTotal) > 0
+    ? Number(reportDraft.manualTotal)
+    : reportSubtotal + reportTax
+  const currency = value => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value || 0)
+
+  const openReportBuilder = () => {
+    setReportDraft(current => ({
+      ...current,
+      title: current.title || `${project?.name || 'Job'} Report`,
+      clientName: current.clientName || '',
+      photoIds: captures.filter(item => item.type === 'photo').map(item => item.id),
+    }))
+    setShowFeatureHub(false)
+    setShowReportModal(true)
+  }
+
+  const generateWalkReport = async () => {
     const reportDate = new Date().toLocaleString()
     const escaped = value => String(value)
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
-    const captureRows = captures.map((item, index) => {
+    const selectedPhotos = captures.filter(item => reportDraft.photoIds.includes(item.id) && item.type === 'photo')
+    const captureRows = selectedPhotos.map((item, index) => {
       const comments = (item.comments || []).map(comment => `<li>${escaped(comment.text)}</li>`).join('')
-      return `<article><h3>${index + 1}. ${escaped(item.type)} — ${escaped(item.name)}</h3><p>${escaped(formatLocation(item))}</p>${comments ? `<ul>${comments}</ul>` : ''}</article>`
+      return `<article><h3>${index + 1}. ${escaped(item.name)}</h3><img src="${item.url}" alt="${escaped(item.name)}"><p>${escaped(formatLocation(item))}</p>${comments ? `<ul>${comments}</ul>` : ''}</article>`
     }).join('')
     const checklistRows = activeProjectChecklists.map(list => {
       const rows = list.items.map(item => {
@@ -1476,14 +1512,36 @@ export default function App() {
     const measurementRows = activeProjectMeasurements.length
       ? `<section><h2>Camera measurements</h2><ul>${activeProjectMeasurements.map(item => `<li>${escaped(item.label)} — ${item.distance ?? item.label} ${escaped(item.unit || '')}</li>`).join('')}</ul></section>`
       : ''
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>WalkAndTalk Job Report</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:40px}h1{margin-bottom:4px}.meta{color:#64748b;border-bottom:1px solid #dfe4ea;padding-bottom:16px}article,section{border-bottom:1px solid #edf1f6;padding:12px 0}li{margin:6px 0}@media print{body{margin:18px}}</style></head><body><h1>WalkAndTalk Job Report</h1><div class="meta"><strong>${escaped(project?.name || 'Unknown project')}</strong><br>${escaped(project?.number || 'No project number')} · ${escaped(project?.location || 'No location')}<br>Generated ${escaped(reportDate)}</div>${checklistRows}${measurementRows}${captureRows || '<p>No captures in this walk.</p>'}</body></html>`
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `Walk-${sessionId}-report.html`
-    link.click()
-    URL.revokeObjectURL(url)
+    const customRows = reportDraft.customFields
+      .filter(field => field.label.trim() || field.value.trim())
+      .map(field => `<p><strong>${escaped(field.label)}:</strong> ${escaped(field.value)}</p>`).join('')
+    const lineItemRows = reportDraft.lineItems
+      .filter(item => item.description.trim())
+      .map(item => `<tr><td>${escaped(item.description)}</td><td>${Number(item.quantity) || 0}</td><td>${currency(Number(item.rate) || 0)}</td><td>${currency((Number(item.quantity) || 0) * (Number(item.rate) || 0))}</td></tr>`).join('')
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(reportDraft.title || 'Job Report')}</title><style>@page{size:auto;margin:16mm}body{font-family:Arial,sans-serif;color:#172033;margin:0}header{display:flex;justify-content:space-between;border-bottom:3px solid #f59e0b;padding-bottom:16px}h1{margin:0 0 4px;font-size:26px}.client{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin:18px 0;padding:14px}.meta{color:#64748b}.totals{margin-left:auto;width:310px;border-collapse:collapse}.totals td{padding:6px 0}.totals td:last-child{text-align:right}.price-table{width:100%;border-collapse:collapse;margin:18px 0}.price-table th,.price-table td{border:1px solid #dfe4ea;padding:9px;text-align:left}.price-table th{background:#0f172a;color:white}article,section{break-inside:avoid;border-bottom:1px solid #edf1f6;padding:12px 0}article img{max-width:100%;max-height:340px;object-fit:contain;border-radius:8px;background:#0f172a}li{margin:6px 0}.grand-total{font-size:18px;font-weight:900;border-top:2px solid #172033!important}@media print{button{display:none}}</style></head><body><header><div><h1>${escaped(reportDraft.title || 'Job Report')}</h1><div class="meta">${escaped(project?.name || 'Unknown project')} · ${escaped(project?.number || 'No project number')}</div></div><div class="meta">${escaped(reportDate)}</div></header><section class="client"><strong>Client</strong><p>${escaped(reportDraft.clientName || 'Not provided')}<br>${escaped(reportDraft.clientEmail)} ${escaped(reportDraft.clientPhone)}<br>${escaped(reportDraft.clientAddress)}</p>${customRows}<p>${escaped(reportDraft.notes)}</p></section><table class="price-table"><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${lineItemRows || '<tr><td colspan="4">No line items</td></tr>'}</tbody></table><table class="totals"><tr><td>Subtotal</td><td>${currency(reportSubtotal)}</td></tr><tr><td>Tax${reportDraft.taxMode === 'automatic' ? ` (${Number(reportDraft.taxPercent) || 0}%)` : ' (manual)'}</td><td>${currency(reportTax)}</td></tr><tr class="grand-total"><td>Total</td><td>${currency(reportTotal)}</td></tr></table>${checklistRows}${measurementRows}<section><h2>Photos</h2>${captureRows || '<p>No photos selected.</p>'}</section></body></html>`
+    const printWindow = window.open('', '_blank')
+    if (printWindow) {
+      printWindow.document.open()
+      printWindow.document.write(html)
+      printWindow.document.close()
+      printWindow.focus()
+      printWindow.setTimeout(() => printWindow.print(), 500)
+    }
+    const report = {
+      id: String(Date.now()),
+      projectId,
+      ...reportDraft,
+      subtotal: reportSubtotal,
+      tax: reportTax,
+      total: reportTotal,
+      createdAt: new Date().toISOString(),
+    }
+    const next = [...reports, report]
+    const saved = await saveFeatureData({ reports: next })
+    setReports(saved.reports || next)
+    setShowReportModal(false)
+    setCaptureStatus('Report ready — choose Save as PDF in the print dialog.')
+    window.setTimeout(() => setCaptureStatus(''), 4000)
   }
 
   const addComment = async event => {
@@ -1764,7 +1822,7 @@ export default function App() {
               Copy invite link
             </button>
           )}
-          {sessionId && <button type="button" className="report-button" onClick={generateWalkReport}>Report</button>}
+          {project && <button type="button" className="report-button" onClick={openReportBuilder}>Report</button>}
           <button
             type="button"
             className={`notification-button ${notifications.length > 0 ? 'unread' : ''}`}
@@ -1852,7 +1910,7 @@ export default function App() {
               <button type="button" onClick={() => { setShowFeatureHub(true); setPwaMenuOpen(false) }}><span>F</span>Features</button>
               <button type="button" onClick={() => { openChecklistSetup(); setPwaMenuOpen(false) }}><span>C</span>Checklist</button>
               <button type="button" onClick={() => { openNewProject(); setPwaMenuOpen(false) }}><span>+</span>New project</button>
-              {sessionId && <button type="button" onClick={() => { generateWalkReport(); setPwaMenuOpen(false) }}><span>R</span>Report</button>}
+              {project && <button type="button" onClick={() => { openReportBuilder(); setPwaMenuOpen(false) }}><span>R</span>Report</button>}
               {authUser?.role === 'admin' && <button type="button" onClick={() => { setShowUserModal(true); setPwaMenuOpen(false) }}><span>U</span>Add user</button>}
               <button type="button" onClick={logout}><span>X</span>Sign out</button>
             </div>
@@ -2430,7 +2488,7 @@ export default function App() {
                 <span className="feature-status available">Available</span>
                 <h3>Job reports</h3>
                 <p>Create a downloadable report from the selected walk and all marked comments.</p>
-                <button type="button" className="primary" onClick={generateWalkReport} disabled={!sessionId}>Generate report</button>
+                <button type="button" className="primary" onClick={openReportBuilder} disabled={!project}>Build report</button>
               </div>
               <div className="feature-card">
                 <span className="feature-status available">Available</span>
@@ -2633,6 +2691,68 @@ export default function App() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {showReportModal && (
+        <div className="modal-backdrop report-backdrop" onMouseDown={() => setShowReportModal(false)}>
+          <form className="report-modal" onSubmit={event => { event.preventDefault(); generateWalkReport() }} onMouseDown={event => event.stopPropagation()}>
+            <div className="checklist-modal-header">
+              <div><span>PDF job report</span><h2>Build custom report</h2></div>
+              <button type="button" onClick={() => setShowReportModal(false)}>Close</button>
+            </div>
+            <div className="report-form-grid">
+              <label className="report-span">Report title<input required value={reportDraft.title} onChange={event => setReportDraft({ ...reportDraft, title: event.target.value })} /></label>
+              <label>Client name<input value={reportDraft.clientName} onChange={event => setReportDraft({ ...reportDraft, clientName: event.target.value })} /></label>
+              <label>Client email<input type="email" value={reportDraft.clientEmail} onChange={event => setReportDraft({ ...reportDraft, clientEmail: event.target.value })} /></label>
+              <label>Client phone<input value={reportDraft.clientPhone} onChange={event => setReportDraft({ ...reportDraft, clientPhone: event.target.value })} /></label>
+              <label>Client address<input value={reportDraft.clientAddress} onChange={event => setReportDraft({ ...reportDraft, clientAddress: event.target.value })} /></label>
+              <label className="report-span">Notes<textarea value={reportDraft.notes} onChange={event => setReportDraft({ ...reportDraft, notes: event.target.value })} placeholder="Scope, terms, job notes…" /></label>
+            </div>
+            <div className="report-section-head"><strong>Custom fields</strong><button type="button" onClick={() => setReportDraft(current => ({ ...current, customFields: [...current.customFields, { id: String(Date.now()), label: '', value: '' }] }))}>+ Add field</button></div>
+            <div className="report-custom-fields">
+              {reportDraft.customFields.map((field, index) => (
+                <div key={field.id}>
+                  <input value={field.label} placeholder="Field name" onChange={event => setReportDraft(current => ({ ...current, customFields: current.customFields.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item) }))} />
+                  <input value={field.value} placeholder="Value" onChange={event => setReportDraft(current => ({ ...current, customFields: current.customFields.map((item, itemIndex) => itemIndex === index ? { ...item, value: event.target.value } : item) }))} />
+                </div>
+              ))}
+            </div>
+            <div className="report-section-head"><strong>Price breakdown</strong><button type="button" onClick={() => setReportDraft(current => ({ ...current, lineItems: [...current.lineItems, { id: String(Date.now()), description: '', quantity: 1, rate: 0 }] }))}>+ Add line</button></div>
+            <div className="report-line-items">
+              {reportDraft.lineItems.map((item, index) => (
+                <div key={item.id}>
+                  <input value={item.description} placeholder="Description" onChange={event => setReportDraft(current => ({ ...current, lineItems: current.lineItems.map((line, lineIndex) => lineIndex === index ? { ...line, description: event.target.value } : line) }))} />
+                  <input type="number" min="0" step="0.01" value={item.quantity} aria-label="Quantity" onChange={event => setReportDraft(current => ({ ...current, lineItems: current.lineItems.map((line, lineIndex) => lineIndex === index ? { ...line, quantity: Number(event.target.value) } : line) }))} />
+                  <input type="number" min="0" step="0.01" value={item.rate} aria-label="Rate" onChange={event => setReportDraft(current => ({ ...current, lineItems: current.lineItems.map((line, lineIndex) => lineIndex === index ? { ...line, rate: Number(event.target.value) } : line) }))} />
+                  <strong>{currency((Number(item.quantity) || 0) * (Number(item.rate) || 0))}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="report-tax-controls">
+              <label>Totals<select value={reportDraft.taxMode} onChange={event => setReportDraft({ ...reportDraft, taxMode: event.target.value })}><option value="automatic">Calculate automatically</option><option value="manual">Use manual tax and total</option></select></label>
+              {reportDraft.taxMode === 'automatic'
+                ? <label>Tax percent<input type="number" min="0" step="0.01" value={reportDraft.taxPercent} onChange={event => setReportDraft({ ...reportDraft, taxPercent: Number(event.target.value) })} /></label>
+                : <><label>Manual tax<input type="number" min="0" step="0.01" value={reportDraft.manualTax} onChange={event => setReportDraft({ ...reportDraft, manualTax: Number(event.target.value) })} /></label><label>Manual total<input type="number" min="0" step="0.01" value={reportDraft.manualTotal} onChange={event => setReportDraft({ ...reportDraft, manualTotal: Number(event.target.value) })} /></label></>}
+              <div className="report-total-preview"><span>Subtotal {currency(reportSubtotal)}</span><span>Tax {currency(reportTax)}</span><strong>Total {currency(reportTotal)}</strong></div>
+            </div>
+            <div className="report-photo-picker">
+              <strong>Photos to include</strong>
+              <div>
+                {captures.filter(item => item.type === 'photo').map(item => (
+                  <label key={item.id} className={reportDraft.photoIds.includes(item.id) ? 'selected' : ''}>
+                    <input type="checkbox" checked={reportDraft.photoIds.includes(item.id)} onChange={event => setReportDraft(current => ({ ...current, photoIds: event.target.checked ? [...current.photoIds, item.id] : current.photoIds.filter(id => id !== item.id) }))} />
+                    <img src={item.url} alt={item.name} />
+                    <span>{item.name}</span>
+                  </label>
+                ))}
+                {captures.filter(item => item.type === 'photo').length === 0 && <p>No photos in the selected walk.</p>}
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setShowReportModal(false)}>Cancel</button>
+              <button type="submit" className="primary">Print / Save PDF</button>
+            </div>
+          </form>
         </div>
       )}
       {showChecklistModal && (
