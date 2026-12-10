@@ -41,6 +41,7 @@ const initialData = {
   agreements: [],
   measurements: [],
   translations: [],
+  checklists: [],
 }
 
 function readData() {
@@ -63,6 +64,7 @@ function readData() {
   data.agreements ||= []
   data.measurements ||= []
   data.translations ||= []
+  data.checklists ||= []
   data.companies ||= []
   data.users ||= []
   data.platformAdmins ||= []
@@ -645,13 +647,14 @@ app.get('/api/feature-data', authenticate, (req, res) => {
     agreements: data.agreements.filter(item => item.companyId === companyId),
     measurements: data.measurements.filter(item => item.companyId === companyId),
     translations: data.translations.filter(item => item.companyId === companyId),
+    checklists: data.checklists.filter(item => item.companyId === companyId),
   })
 })
 
 app.patch('/api/feature-data', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
-  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations']
+  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists']
   const response = {}
   sections.forEach(section => {
     if (!Array.isArray(req.body[section])) return

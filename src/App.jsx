@@ -207,21 +207,20 @@ export default function App() {
   const [showMaintenance, setShowMaintenance] = useState(false)
   const [maintenanceStatus, setMaintenanceStatus] = useState(null)
   const [maintenancePlans, setMaintenancePlans] = useState([])
-  const [checklist, setChecklist] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('walk-checklist') || '[]')
-    } catch {
-      return []
-    }
-  })
   const [proposalText, setProposalText] = useState(() => localStorage.getItem('walk-proposal') || '')
-  const [checklistText, setChecklistText] = useState('')
   const [featureTasks, setFeatureTasks] = useState([])
   const [featureTemplates, setFeatureTemplates] = useState([])
   const [clientAccess, setClientAccess] = useState([])
   const [agreements, setAgreements] = useState([])
   const [measurements, setMeasurements] = useState([])
   const [translations, setTranslations] = useState([])
+  const [projectChecklists, setProjectChecklists] = useState([])
+  const [showChecklistModal, setShowChecklistModal] = useState(false)
+  const [checklistDraft, setChecklistDraft] = useState({
+    name: '',
+    projectId: '',
+    items: [{ id: 'draft-task-1', text: '', evidence: 'none' }],
+  })
   const [featureDraft, setFeatureDraft] = useState({ task: '', template: '', client: '', agreement: '', measurement: '', translation: '' })
   const [translationLanguage, setTranslationLanguage] = useState('English')
   const [clientAccessToken] = useState(() => new URLSearchParams(window.location.search).get('client') || '')
@@ -310,6 +309,7 @@ export default function App() {
   }, [companyInviteId])
 
   const project = projects.find(item => item.id === projectId)
+  const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
   const locationCaptures = useMemo(() => sessions.flatMap(session =>
@@ -868,6 +868,72 @@ export default function App() {
     return response.json()
   }
 
+  const openChecklistSetup = () => {
+    setChecklistDraft({
+      name: '',
+      projectId: projectId || '',
+      items: [{ id: String(Date.now()), text: '', evidence: 'none' }],
+    })
+    setShowChecklistModal(true)
+  }
+
+  const saveChecklist = async event => {
+    event.preventDefault()
+    const items = checklistDraft.items
+      .filter(item => item.text.trim())
+      .map(item => ({
+        ...item,
+        text: item.text.trim(),
+        completed: false,
+        completedAt: null,
+        evidenceMediaIds: [],
+      }))
+    if (!checklistDraft.name.trim() || !checklistDraft.projectId || items.length === 0) {
+      setError('Checklist name, project, and at least one task are required.')
+      return
+    }
+    const created = {
+      id: String(Date.now()),
+      name: checklistDraft.name.trim(),
+      projectId: checklistDraft.projectId,
+      items,
+      createdAt: new Date().toISOString(),
+    }
+    const next = [...projectChecklists, created]
+    setProjectChecklists(next)
+    await saveFeatureData({ checklists: next })
+    setShowChecklistModal(false)
+  }
+
+  const toggleProjectChecklistItem = async (checklistId, itemId) => {
+    const checklist = projectChecklists.find(item => item.id === checklistId)
+    const task = checklist?.items.find(item => item.id === itemId)
+    if (!task) return
+    if (!task.completed && task.evidence !== 'none') {
+      if (!selectedCapture) {
+        setError(`Select a ${task.evidence === 'either' ? 'photo or video' : task.evidence} as evidence before completing this task.`)
+        return
+      }
+      if (task.evidence !== 'either' && selectedCapture.type !== task.evidence) {
+        setError(`This task requires a ${task.evidence}.`)
+        return
+      }
+    }
+    const next = projectChecklists.map(list => list.id !== checklistId ? list : {
+      ...list,
+      items: list.items.map(item => item.id !== itemId ? item : {
+        ...item,
+        completed: !item.completed,
+        completedAt: item.completed ? null : new Date().toISOString(),
+        evidenceMediaIds: item.completed
+          ? []
+          : selectedCapture ? [...new Set([...(item.evidenceMediaIds || []), selectedCapture.id])] : (item.evidenceMediaIds || []),
+      }),
+    })
+    setProjectChecklists(next)
+    await saveFeatureData({ checklists: next })
+  }
+
   const syncOfflineCaptures = async () => {
     if (!navigator.onLine || !authToken) return
     const queued = await getOfflineCaptures()
@@ -921,6 +987,7 @@ export default function App() {
         setAgreements(data.agreements || [])
         setMeasurements(data.measurements || [])
         setTranslations(data.translations || [])
+        setProjectChecklists(data.checklists || [])
       })
       .catch(err => {
         if (err.message === 'Session expired. Please sign in again.') {
@@ -971,7 +1038,16 @@ export default function App() {
       const comments = (item.comments || []).map(comment => `<li>${escaped(comment.text)}</li>`).join('')
       return `<article><h3>${index + 1}. ${escaped(item.type)} — ${escaped(item.name)}</h3><p>${escaped(formatLocation(item))}</p>${comments ? `<ul>${comments}</ul>` : ''}</article>`
     }).join('')
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>WalkAndTalk Job Report</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:40px}h1{margin-bottom:4px}.meta{color:#64748b;border-bottom:1px solid #dfe4ea;padding-bottom:16px}article{border-bottom:1px solid #edf1f6;padding:12px 0}li{margin:6px 0}@media print{body{margin:18px}}</style></head><body><h1>WalkAndTalk Job Report</h1><div class="meta"><strong>${escaped(project?.name || 'Unknown project')}</strong><br>${escaped(project?.number || 'No project number')} · ${escaped(project?.location || 'No location')}<br>Generated ${escaped(reportDate)}</div>${captureRows || '<p>No captures in this walk.</p>'}</body></html>`
+    const checklistRows = activeProjectChecklists.map(list => {
+      const rows = list.items.map(item => {
+        const evidenceNames = (item.evidenceMediaIds || [])
+          .map(mediaId => captures.find(capture => capture.id === mediaId)?.name)
+          .filter(Boolean)
+        return `<li>[${item.completed ? 'x' : ' '}] ${escaped(item.text)}${evidenceNames.length ? ` — Evidence: ${evidenceNames.map(escaped).join(', ')}` : ''}</li>`
+      }).join('')
+      return `<section><h2>${escaped(list.name)}</h2><ul>${rows}</ul></section>`
+    }).join('')
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>WalkAndTalk Job Report</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:40px}h1{margin-bottom:4px}.meta{color:#64748b;border-bottom:1px solid #dfe4ea;padding-bottom:16px}article,section{border-bottom:1px solid #edf1f6;padding:12px 0}li{margin:6px 0}@media print{body{margin:18px}}</style></head><body><h1>WalkAndTalk Job Report</h1><div class="meta"><strong>${escaped(project?.name || 'Unknown project')}</strong><br>${escaped(project?.number || 'No project number')} · ${escaped(project?.location || 'No location')}<br>Generated ${escaped(reportDate)}</div>${checklistRows}${captureRows || '<p>No captures in this walk.</p>'}</body></html>`
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -979,25 +1055,6 @@ export default function App() {
     link.download = `Walk-${sessionId}-report.html`
     link.click()
     URL.revokeObjectURL(url)
-  }
-
-  const toggleChecklistItem = index => {
-    setChecklist(current => {
-      const next = current.map((item, itemIndex) => itemIndex === index ? { ...item, done: !item.done } : item)
-      localStorage.setItem('walk-checklist', JSON.stringify(next))
-      return next
-    })
-  }
-
-  const addChecklistItem = event => {
-    event.preventDefault()
-    if (!checklistText.trim()) return
-    setChecklist(current => {
-      const next = [...current, { id: String(Date.now()), text: checklistText.trim(), done: false }]
-      localStorage.setItem('walk-checklist', JSON.stringify(next))
-      return next
-    })
-    setChecklistText('')
   }
 
   const addComment = async event => {
@@ -1363,6 +1420,7 @@ export default function App() {
               <button type="button" onClick={() => { setPwaView('captures'); setPwaMenuOpen(false) }}><span>P</span>Captures</button>
               <button type="button" onClick={() => { setPwaView('map'); setPwaMenuOpen(false) }}><span>M</span>Map</button>
               <button type="button" onClick={() => { setShowFeatureHub(true); setPwaMenuOpen(false) }}><span>F</span>Features</button>
+              <button type="button" onClick={() => { openChecklistSetup(); setPwaMenuOpen(false) }}><span>C</span>Checklist</button>
               <button type="button" onClick={() => { setShowProjectModal(true); setPwaMenuOpen(false) }}><span>+</span>New project</button>
               {sessionId && <button type="button" onClick={() => { generateWalkReport(); setPwaMenuOpen(false) }}><span>R</span>Report</button>}
               {authUser?.role === 'admin' && <button type="button" onClick={() => { setShowUserModal(true); setPwaMenuOpen(false) }}><span>U</span>Add user</button>}
@@ -1388,7 +1446,7 @@ export default function App() {
             <strong>Features</strong>
           </div>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>R</span>Job reports</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>C</span>Checklists</button>
+          <button type="button" onClick={openChecklistSetup}><span>C</span>Checklists</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>V</span>Voice proposals</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>T</span>Crew tasks</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>W</span>Workflow templates</button>
@@ -1804,20 +1862,24 @@ export default function App() {
                 <button type="button" className="primary" onClick={generateWalkReport} disabled={!sessionId}>Generate report</button>
               </div>
               <div className="feature-card">
-                <span className="feature-status testing">Testing</span>
-                <h3>Workflows & checklists</h3>
-                <form onSubmit={addChecklistItem} className="feature-checklist-form">
-                  <input value={checklistText} onChange={event => setChecklistText(event.target.value)} placeholder="Add checklist item" />
-                  <button type="submit">Add</button>
-                </form>
-                <div className="feature-checklist">
-                  {checklist.map((item, index) => (
-                    <label key={item.id}>
-                      <input type="checkbox" checked={item.done} onChange={() => toggleChecklistItem(index)} />
-                      <span className={item.done ? 'done' : ''}>{item.text}</span>
-                    </label>
-                  ))}
-                </div>
+                <span className="feature-status available">Available</span>
+                <h3>Project checklists</h3>
+                <p>Assign reusable task lists to a project and attach required photo or video evidence.</p>
+                <button type="button" onClick={openChecklistSetup}>Create task list</button>
+                {activeProjectChecklists.map(list => (
+                  <div className="project-checklist" key={list.id}>
+                    <strong>{list.name}</strong>
+                    {list.items.map(item => (
+                      <label key={item.id}>
+                        <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
+                        <span className={item.completed ? 'done' : ''}>
+                          {item.text}
+                          {item.evidence !== 'none' && <small>{item.evidence === 'either' ? 'Photo/video' : item.evidence} required</small>}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                ))}
               </div>
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>
@@ -1895,9 +1957,17 @@ export default function App() {
                   <div className="feature-list-row" key={template.id}>
                     <span>{template.name}</span>
                     <button type="button" onClick={() => {
-                      const next = [...checklist, ...template.items.map(text => ({ id: `${Date.now()}-${text}`, text, done: false }))]
-                      setChecklist(next)
-                      localStorage.setItem('walk-checklist', JSON.stringify(next))
+                      setChecklistDraft({
+                        name: template.name,
+                        projectId: projectId || '',
+                        items: template.items.map((text, index) => ({
+                          id: `${Date.now()}-${index}`,
+                          text,
+                          evidence: 'none',
+                        })),
+                      })
+                      setShowFeatureHub(false)
+                      setShowChecklistModal(true)
                     }}>Apply</button>
                   </div>
                 ))}
@@ -2006,6 +2076,58 @@ export default function App() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {showChecklistModal && (
+        <div className="modal-backdrop checklist-backdrop" onMouseDown={() => setShowChecklistModal(false)}>
+          <form className="checklist-modal" onSubmit={saveChecklist} onMouseDown={event => event.stopPropagation()}>
+            <div className="checklist-modal-header">
+              <div>
+                <span>Project checklist</span>
+                <h2>Set up task list</h2>
+              </div>
+              <button type="button" onClick={() => setShowChecklistModal(false)}>Close</button>
+            </div>
+            <div className="checklist-modal-fields">
+              <label>Checklist name<input required value={checklistDraft.name} onChange={event => setChecklistDraft({ ...checklistDraft, name: event.target.value })} placeholder="Pre-start safety check" /></label>
+              <label>Assign to project<select required value={checklistDraft.projectId} onChange={event => setChecklistDraft({ ...checklistDraft, projectId: event.target.value })}>
+                <option value="">Select project</option>
+                {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
+              </select></label>
+            </div>
+            <div className="checklist-task-head"><strong>Tasks</strong><span>Add photo/video evidence rules when needed.</span></div>
+            <div className="checklist-task-list">
+              {checklistDraft.items.map((item, index) => (
+                <div className="checklist-task-row" key={item.id}>
+                  <input required value={item.text} onChange={event => setChecklistDraft(current => ({
+                    ...current,
+                    items: current.items.map((task, taskIndex) => taskIndex === index ? { ...task, text: event.target.value } : task),
+                  }))} placeholder={`Task ${index + 1}`} />
+                  <select value={item.evidence} onChange={event => setChecklistDraft(current => ({
+                    ...current,
+                    items: current.items.map((task, taskIndex) => taskIndex === index ? { ...task, evidence: event.target.value } : task),
+                  }))}>
+                    <option value="none">No evidence</option>
+                    <option value="photo">Photo required</option>
+                    <option value="video">Video required</option>
+                    <option value="either">Photo/video required</option>
+                  </select>
+                  <button type="button" disabled={checklistDraft.items.length === 1} onClick={() => setChecklistDraft(current => ({
+                    ...current,
+                    items: current.items.filter((_task, taskIndex) => taskIndex !== index),
+                  }))}>Remove</button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="checklist-add-task" onClick={() => setChecklistDraft(current => ({
+              ...current,
+              items: [...current.items, { id: String(Date.now()), text: '', evidence: 'none' }],
+            }))}>+ Add task</button>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setShowChecklistModal(false)}>Cancel</button>
+              <button className="primary" type="submit">Save checklist</button>
+            </div>
+          </form>
         </div>
       )}
       {showUserModal && (
