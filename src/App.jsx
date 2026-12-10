@@ -160,14 +160,23 @@ export default function App() {
   const [cameraOn, setCameraOn] = useState(false)
   const [recording, setRecording] = useState(false)
   const [measurementMode, setMeasurementMode] = useState(false)
+  const [measurementCalibrationMode, setMeasurementCalibrationMode] = useState(false)
   const [measurementPoints, setMeasurementPoints] = useState([])
+  const [calibrationPoints, setCalibrationPoints] = useState([])
+  const [calibrationLength, setCalibrationLength] = useState('')
+  const [measurementCalibration, setMeasurementCalibration] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('walk-measurement-calibration') || 'null')
+    } catch {
+      return null
+    }
+  })
   const [measurementUnit, setMeasurementUnit] = useState('ft')
   const [devicePitch, setDevicePitch] = useState(65)
   const [nightVision, setNightVision] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
   const [torchSupported, setTorchSupported] = useState(false)
   const [cameraFocusDistance, setCameraFocusDistance] = useState(1)
-  const [cameraFocusAvailable, setCameraFocusAvailable] = useState(false)
   const [comment, setComment] = useState('')
   const [marker, setMarker] = useState(null)
   const [error, setError] = useState('')
@@ -321,24 +330,12 @@ export default function App() {
   const project = projects.find(item => item.id === projectId)
   const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
   const activeProjectMeasurements = measurements.filter(item => !item.projectId || item.projectId === projectId)
-  const cameraPlanePoint = point => {
-    const verticalFov = 48 * Math.PI / 180
-    const horizontalFov = 78 * Math.PI / 180
-    const distance = Math.min(10, Math.max(0.15, cameraFocusDistance))
-    return {
-      x: (point.x - 0.5) * 2 * distance * Math.tan(horizontalFov / 2),
-      y: (0.5 - point.y) * 2 * distance * Math.tan(verticalFov / 2),
-    }
-  }
-  const cameraWorldPoints = measurementPoints.map(cameraPlanePoint)
-  const measuredDistanceMeters = cameraWorldPoints.length === 2
-    ? Math.hypot(
-      cameraWorldPoints[1].x - cameraWorldPoints[0].x,
-      cameraWorldPoints[1].y - cameraWorldPoints[0].y,
-    )
-    : 0
   const unitFactor = measurementUnit === 'ft' ? 3.28084 : measurementUnit === 'in' ? 39.3701 : measurementUnit === 'cm' ? 100 : 1
-  const measuredDistance = Math.min(18, measuredDistanceMeters) * unitFactor
+  const normalizedPointDistance = points => points.length === 2
+    ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
+    : 0
+  const calibratedMetersPerNormalizedUnit = measurementCalibration?.metersPerNormalizedUnit || 0
+  const measuredDistance = normalizedPointDistance(measurementPoints) * calibratedMetersPerNormalizedUnit * unitFactor
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
   const locationCaptures = useMemo(() => sessions.flatMap(session =>
@@ -553,7 +550,6 @@ export default function App() {
       const focusDistance = videoTrack?.getSettings?.()?.focusDistance
       if (Number.isFinite(focusDistance) && focusDistance > 0) {
         setCameraFocusDistance(focusDistance)
-        setCameraFocusAvailable(true)
       }
       if (videoRef.current) {
         videoRef.current.srcObject = stream
@@ -871,23 +867,55 @@ export default function App() {
       x: (event.clientX - rect.left) / rect.width,
       y: (event.clientY - rect.top) / rect.height,
     }
+    if (measurementCalibrationMode) {
+      setCalibrationPoints(current => current.length >= 2 ? [point] : [...current, point])
+      return
+    }
     setMeasurementPoints(current => current.length >= 2 ? [point] : [...current, point])
     const focusDistance = streamRef.current?.getVideoTracks()[0]?.getSettings?.()?.focusDistance
     if (Number.isFinite(focusDistance) && focusDistance > 0) {
       setCameraFocusDistance(focusDistance)
-      setCameraFocusAvailable(true)
-    } else {
-      setCameraFocusAvailable(false)
     }
   }
 
   const resetCameraMeasurement = () => {
     setMeasurementPoints([])
+    setCalibrationPoints([])
+    setCalibrationLength('')
+  }
+
+  const saveMeasurementCalibration = () => {
+    const screenDistance = normalizedPointDistance(calibrationPoints)
+    const trueLength = Number(calibrationLength)
+    if (screenDistance <= 0 || trueLength <= 0) {
+      setError('Mark both ends of a known object and enter its real length.')
+      return
+    }
+    const meters = measurementUnit === 'ft'
+      ? trueLength / 3.28084
+      : measurementUnit === 'in'
+        ? trueLength / 39.3701
+        : measurementUnit === 'cm'
+          ? trueLength / 100
+          : trueLength
+    const calibration = {
+      metersPerNormalizedUnit: meters / screenDistance,
+      unit: measurementUnit,
+      screenDistance,
+      realLength: trueLength,
+      createdAt: new Date().toISOString(),
+    }
+    localStorage.setItem('walk-measurement-calibration', JSON.stringify(calibration))
+    setMeasurementCalibration(calibration)
+    setMeasurementCalibrationMode(false)
+    resetCameraMeasurement()
+    setCaptureStatus(`Calibration saved for ${trueLength} ${measurementUnit}.`)
+    window.setTimeout(() => setCaptureStatus(''), 2600)
   }
 
   const saveCameraMeasurement = async () => {
-    if (!cameraFocusAvailable || !projectId || !measuredDistance) {
-      setError('This camera is not reporting focus distance. Move the camera to refocus or use a depth/AR-capable device.')
+    if (!measurementCalibration || !projectId || !measuredDistance) {
+      setError('Calibrate the camera first, then tap both ends of the measurement.')
       return
     }
     const next = [...measurements, {
@@ -899,14 +927,15 @@ export default function App() {
       measurementPoints,
       cameraPitch: devicePitch,
       cameraFocusDistance,
-      confidence: cameraFocusAvailable ? 'camera-focus' : 'estimated',
+      confidence: 'calibrated',
+      calibration: measurementCalibration,
       projectId,
       createdAt: new Date().toISOString(),
     }]
     try {
       const saved = await saveFeatureData({ measurements: next })
       setMeasurements(saved.measurements || next)
-      setCaptureStatus(`Estimated measurement saved: ${measuredDistance.toFixed(2)} ${measurementUnit}`)
+      setCaptureStatus(`Calibrated measurement saved: ${measuredDistance.toFixed(2)} ${measurementUnit}`)
       window.setTimeout(() => setCaptureStatus(''), 2600)
       setMeasurementMode(false)
       resetCameraMeasurement()
@@ -1728,14 +1757,14 @@ export default function App() {
                 {measurementMode && (
                   <div className="measurement-overlay" onClick={handleMeasurementTap}>
                     <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-                      {measurementPoints.length === 2 && (
-                        <line className="measurement-target-line" x1={measurementPoints[0].x} y1={measurementPoints[0].y} x2={measurementPoints[1].x} y2={measurementPoints[1].y} />
+                      {(measurementCalibrationMode ? calibrationPoints : measurementPoints).length === 2 && (
+                        <line className="measurement-target-line" x1={(measurementCalibrationMode ? calibrationPoints : measurementPoints)[0].x} y1={(measurementCalibrationMode ? calibrationPoints : measurementPoints)[0].y} x2={(measurementCalibrationMode ? calibrationPoints : measurementPoints)[1].x} y2={(measurementCalibrationMode ? calibrationPoints : measurementPoints)[1].y} />
                       )}
                     </svg>
-                    {measurementPoints.map((point, index) => ({ ...point, key: `m-${index}`, kind: 'target' })).map(point => (
+                    {(measurementCalibrationMode ? calibrationPoints : measurementPoints).map((point, index) => ({ ...point, key: `m-${index}`, kind: 'target' })).map(point => (
                       <span key={point.key} className={`measurement-point ${point.kind}`} style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} />
                     ))}
-                    {measurementPoints.length === 2 && (
+                    {!measurementCalibrationMode && measurementPoints.length === 2 && (
                       <span
                         className="measurement-line-label"
                         style={{
@@ -1747,11 +1776,15 @@ export default function App() {
                       </span>
                     )}
                     <div className="measurement-prompt">
-                      {measurementPoints.length < 2
-                          ? 'Tap both ends of the distance to measure'
-                          : cameraFocusAvailable
+                      {measurementCalibrationMode
+                        ? calibrationPoints.length < 2
+                          ? 'Tap both ends of a known object'
+                          : 'Enter the real length below'
+                        : measurementPoints.length < 2
+                          ? measurementCalibration ? 'Tap both ends to measure' : 'Calibrate first for accurate measurements'
+                          : measurementCalibration
                             ? `${measuredDistance.toFixed(2)} ${measurementUnit}`
-                            : 'Camera focus unavailable — this estimate is not reliable'}
+                            : 'Calibration required'}
                     </div>
                   </div>
                 )}
@@ -1821,9 +1854,21 @@ export default function App() {
                     <option value="m">m</option>
                     <option value="cm">cm</option>
                   </select>
-                  <span className="measurement-result">{measuredDistance ? `≈ ${measuredDistance.toFixed(2)} ${measurementUnit}` : 'Tap two points'}</span>
-                  <button type="button" disabled={!measuredDistance || !cameraFocusAvailable} onClick={saveCameraMeasurement}>Save</button>
+                  {measurementCalibrationMode ? (
+                    <>
+                      <input type="number" min="0.01" step="0.01" value={calibrationLength} onChange={event => setCalibrationLength(event.target.value)} placeholder={`Known length (${measurementUnit})`} />
+                      <button type="button" disabled={calibrationPoints.length !== 2 || Number(calibrationLength) <= 0} onClick={saveMeasurementCalibration}>Save scale</button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="measurement-result">{measuredDistance ? `${measuredDistance.toFixed(2)} ${measurementUnit}` : measurementCalibration ? 'Tap two points' : 'Not calibrated'}</span>
+                      <button type="button" disabled={!measuredDistance || !measurementCalibration} onClick={saveCameraMeasurement}>Save</button>
+                    </>
+                  )}
                   <button type="button" onClick={resetCameraMeasurement}>Reset</button>
+                  <button type="button" onClick={() => { setMeasurementCalibrationMode(current => !current); resetCameraMeasurement() }}>
+                    {measurementCalibrationMode ? 'Measure' : 'Calibrate'}
+                  </button>
                 </div>
               )}
 
