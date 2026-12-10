@@ -160,11 +160,12 @@ export default function App() {
   const [cameraOn, setCameraOn] = useState(false)
   const [recording, setRecording] = useState(false)
   const [measurementMode, setMeasurementMode] = useState(false)
-  const [measurementStage, setMeasurementStage] = useState('reference')
-  const [referencePoints, setReferencePoints] = useState([])
   const [measurementPoints, setMeasurementPoints] = useState([])
-  const [referenceLength, setReferenceLength] = useState('')
   const [measurementUnit, setMeasurementUnit] = useState('ft')
+  const [devicePitch, setDevicePitch] = useState(65)
+  const [nightVision, setNightVision] = useState(false)
+  const [torchOn, setTorchOn] = useState(false)
+  const [torchSupported, setTorchSupported] = useState(false)
   const [comment, setComment] = useState('')
   const [marker, setMarker] = useState(null)
   const [error, setError] = useState('')
@@ -318,15 +319,29 @@ export default function App() {
   const project = projects.find(item => item.id === projectId)
   const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
   const activeProjectMeasurements = measurements.filter(item => !item.projectId || item.projectId === projectId)
-  const pointDistance = points => points.length === 2
-    ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
+  const cameraGroundPoint = point => {
+    const verticalFov = 48 * Math.PI / 180
+    const horizontalFov = 78 * Math.PI / 180
+    const deviceInclination = (devicePitch - 90) * Math.PI / 180
+    const verticalAngle = (0.5 - point.y) * verticalFov - deviceInclination
+    const horizontalAngle = (point.x - 0.5) * horizontalFov
+    const downwardAngle = -verticalAngle
+    if (downwardAngle <= (2 * Math.PI / 180)) return null
+    const depth = Math.max(0.1, 1.55 / Math.tan(downwardAngle))
+    return {
+      depth,
+      lateral: depth * Math.tan(horizontalAngle),
+    }
+  }
+  const cameraWorldPoints = measurementPoints.map(cameraGroundPoint)
+  const measuredDistanceMeters = cameraWorldPoints.length === 2 && cameraWorldPoints.every(Boolean)
+    ? Math.hypot(
+      cameraWorldPoints[1].depth - cameraWorldPoints[0].depth,
+      cameraWorldPoints[1].lateral - cameraWorldPoints[0].lateral,
+    )
     : 0
-  const measuredDistance = referencePoints.length === 2 &&
-    measurementPoints.length === 2 &&
-    pointDistance(referencePoints) > 0 &&
-    Number(referenceLength) > 0
-      ? Number(referenceLength) * (pointDistance(measurementPoints) / pointDistance(referencePoints))
-      : 0
+  const unitFactor = measurementUnit === 'ft' ? 3.28084 : measurementUnit === 'in' ? 39.3701 : measurementUnit === 'cm' ? 100 : 1
+  const measuredDistance = measuredDistanceMeters * unitFactor
   const videoCaptures = captures.filter(item => item.type === 'video')
   const photoCaptures = captures.filter(item => item.type === 'photo')
   const locationCaptures = useMemo(() => sessions.flatMap(session =>
@@ -474,6 +489,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    const handleOrientation = event => {
+      if (typeof event.beta === 'number') setDevicePitch(event.beta)
+    }
+    window.addEventListener('deviceorientation', handleOrientation)
+    return () => window.removeEventListener('deviceorientation', handleOrientation)
+  }, [])
+
+  useEffect(() => {
     const handleInstallPrompt = event => {
       event.preventDefault()
       setInstallPrompt(event)
@@ -528,6 +551,8 @@ export default function App() {
         audio: true,
       })
       streamRef.current = stream
+      const videoTrack = stream.getVideoTracks()[0]
+      setTorchSupported(Boolean(videoTrack?.getCapabilities?.()?.torch))
       if (videoRef.current) {
         videoRef.current.srcObject = stream
         await videoRef.current.play()
@@ -552,6 +577,21 @@ export default function App() {
     }
     startCamera()
   }, [isInstalledApp, pwaView, cameraOn])
+
+  const toggleTorch = async () => {
+    const videoTrack = streamRef.current?.getVideoTracks()[0]
+    if (!videoTrack || !videoTrack.getCapabilities?.().torch) {
+      setError('Flashlight control is not available on this device.')
+      return
+    }
+    const next = !torchOn
+    try {
+      await videoTrack.applyConstraints({ advanced: [{ torch: next }] })
+      setTorchOn(next)
+    } catch {
+      setError('Could not control the camera flashlight.')
+    }
+  }
 
   const createProject = async event => {
     event.preventDefault()
@@ -829,23 +869,16 @@ export default function App() {
       x: (event.clientX - rect.left) / rect.width,
       y: (event.clientY - rect.top) / rect.height,
     }
-    if (measurementStage === 'reference') {
-      setReferencePoints(current => current.length >= 2 ? [point] : [...current, point])
-      return
-    }
     setMeasurementPoints(current => current.length >= 2 ? [point] : [...current, point])
   }
 
   const resetCameraMeasurement = () => {
-    setMeasurementStage('reference')
-    setReferencePoints([])
     setMeasurementPoints([])
-    setReferenceLength('')
   }
 
   const saveCameraMeasurement = async () => {
     if (!projectId || !measuredDistance) {
-      setError('Complete the camera measurement and enter a reference length first.')
+      setError('Tap two valid ground points to measure before saving.')
       return
     }
     const next = [...measurements, {
@@ -853,9 +886,10 @@ export default function App() {
       label: `Camera measurement ${activeProjectMeasurements.length + 1}`,
       distance: Number(measuredDistance.toFixed(2)),
       unit: measurementUnit,
-      referenceLength: Number(referenceLength),
-      referencePoints,
+      referencePoints: [],
       measurementPoints,
+      cameraPitch: devicePitch,
+      cameraHeightMeters: 1.55,
       projectId,
       createdAt: new Date().toISOString(),
     }]
@@ -1680,26 +1714,19 @@ export default function App() {
                 <button type="button" onClick={refreshLocation}>Refresh GPS</button>
               </div>
               <div className="camera">
-                <video ref={videoRef} muted playsInline />
+                <video ref={videoRef} className={nightVision ? 'night-vision' : ''} muted playsInline />
                 {measurementMode && (
                   <div className="measurement-overlay" onClick={handleMeasurementTap}>
                     <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-                      {referencePoints.length === 2 && (
-                        <line className="measurement-reference-line" x1={referencePoints[0].x} y1={referencePoints[0].y} x2={referencePoints[1].x} y2={referencePoints[1].y} />
-                      )}
                       {measurementPoints.length === 2 && (
                         <line className="measurement-target-line" x1={measurementPoints[0].x} y1={measurementPoints[0].y} x2={measurementPoints[1].x} y2={measurementPoints[1].y} />
                       )}
                     </svg>
-                    {[...referencePoints.map((point, index) => ({ ...point, key: `r-${index}`, kind: 'reference' })), ...measurementPoints.map((point, index) => ({ ...point, key: `m-${index}`, kind: 'target' }))].map(point => (
+                    {measurementPoints.map((point, index) => ({ ...point, key: `m-${index}`, kind: 'target' })).map(point => (
                       <span key={point.key} className={`measurement-point ${point.kind}`} style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} />
                     ))}
                     <div className="measurement-prompt">
-                      {measurementStage === 'reference'
-                        ? referencePoints.length < 2
-                          ? 'Tap both ends of an object with a known length'
-                          : `Reference marked · enter ${measurementUnit}`
-                        : measurementPoints.length < 2
+                      {measurementPoints.length < 2
                           ? 'Tap both ends of the distance to measure'
                           : `${measuredDistance.toFixed(2)} ${measurementUnit}`}
                     </div>
@@ -1720,8 +1747,30 @@ export default function App() {
                 <button className="capture-photo" onClick={takePhoto} disabled={!cameraOn} aria-label="Take photo">●</button>
                 <button
                   type="button"
+                  className={`camera-light-button ${nightVision ? 'active' : ''}`}
+                  onClick={() => setNightVision(current => !current)}
+                  disabled={!cameraOn}
+                  aria-label="Toggle night vision"
+                >☾</button>
+                {torchSupported && (
+                  <button
+                    type="button"
+                    className={`camera-light-button ${torchOn ? 'active' : ''}`}
+                    onClick={toggleTorch}
+                    aria-label="Toggle flashlight"
+                  >⚡</button>
+                )}
+                <button
+                  type="button"
                   className={`camera-measure-button ${measurementMode ? 'active' : ''}`}
-                  onClick={() => {
+                  onClick={async () => {
+                    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                      try {
+                        await DeviceOrientationEvent.requestPermission()
+                      } catch {
+                        // Orientation remains optional; measurement reports an estimate without it.
+                      }
+                    }
                     setMeasurementMode(current => !current)
                     resetCameraMeasurement()
                   }}
@@ -1740,18 +1789,8 @@ export default function App() {
                     <option value="m">m</option>
                     <option value="cm">cm</option>
                   </select>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={referenceLength}
-                    onChange={event => setReferenceLength(event.target.value)}
-                    placeholder={`Reference length (${measurementUnit})`}
-                    disabled={referencePoints.length < 2}
-                  />
-                  {measurementStage === 'reference'
-                    ? <button type="button" disabled={referencePoints.length !== 2 || Number(referenceLength) <= 0} onClick={() => setMeasurementStage('target')}>Measure</button>
-                    : <button type="button" disabled={!measuredDistance} onClick={saveCameraMeasurement}>Save</button>}
+                  <span className="measurement-result">{measuredDistance ? `${measuredDistance.toFixed(2)} ${measurementUnit}` : 'Tap two points'}</span>
+                  <button type="button" disabled={!measuredDistance} onClick={saveCameraMeasurement}>Save</button>
                   <button type="button" onClick={resetCameraMeasurement}>Reset</button>
                 </div>
               )}
