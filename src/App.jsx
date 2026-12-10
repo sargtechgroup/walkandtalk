@@ -901,8 +901,16 @@ export default function App() {
     }
     const next = [...projectChecklists, created]
     setProjectChecklists(next)
-    await saveFeatureData({ checklists: next })
-    setShowChecklistModal(false)
+    try {
+      const saved = await saveFeatureData({ checklists: next })
+      setProjectChecklists(saved.checklists || next)
+      setCaptureStatus('Checklist saved to this project.')
+      window.setTimeout(() => setCaptureStatus(''), 2600)
+      setShowChecklistModal(false)
+    } catch (err) {
+      setProjectChecklists(current => current.filter(item => item.id !== created.id))
+      setError(err.message || 'Could not save checklist.')
+    }
   }
 
   const toggleProjectChecklistItem = async (checklistId, itemId) => {
@@ -1435,6 +1443,22 @@ export default function App() {
                 </button>
               ))}
             </div>
+            {activeProjectChecklists.length > 0 && (
+              <div className="pwa-menu-checklists">
+                <div><strong>Project checklists</strong><span>Saved</span></div>
+                {activeProjectChecklists.map(list => (
+                  <article key={list.id}>
+                    <strong>{list.name}</strong>
+                    {list.items.map(item => (
+                      <label key={item.id}>
+                        <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
+                        <span>{item.text}{item.evidence !== 'none' && <small>{item.evidence}</small>}</span>
+                      </label>
+                    ))}
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1485,6 +1509,31 @@ export default function App() {
             </div>
           ))}
           {sessions.length === 0 && <p className="empty">No walks yet. Start a new walk for this project.</p>}
+          <div className="saved-checklists">
+            <div className="saved-checklists-heading">
+              <strong>Project checklists</strong>
+              <button type="button" onClick={openChecklistSetup}>+ New</button>
+            </div>
+            {activeProjectChecklists.length === 0 ? (
+              <p>No checklists assigned to this project.</p>
+            ) : activeProjectChecklists.map(list => (
+              <article key={list.id}>
+                <div>
+                  <strong>{list.name}</strong>
+                  <span>{list.items.filter(item => item.completed).length}/{list.items.length}</span>
+                </div>
+                {list.items.map(item => (
+                  <label key={item.id}>
+                    <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
+                    <span className={item.completed ? 'done' : ''}>
+                      {item.text}
+                      {item.evidence !== 'none' && <small>{item.evidence === 'either' ? 'Photo/video required' : `${item.evidence} required`}</small>}
+                    </span>
+                  </label>
+                ))}
+              </article>
+            ))}
+          </div>
           {isInstalledApp && captures.length > 0 && (
             <div className="pwa-capture-list">
               <h3>Selected walk captures</h3>
