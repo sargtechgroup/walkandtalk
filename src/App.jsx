@@ -3199,9 +3199,13 @@ export default function App() {
         <div className="modal-backdrop report-backdrop" onMouseDown={() => setShowReportModal(false)}>
           <form className="report-modal" onSubmit={event => { event.preventDefault(); generateWalkReport() }} onMouseDown={event => event.stopPropagation()}>
             <div className="checklist-modal-header">
-              <div><span>PDF job report</span><h2>Build custom report</h2></div>
+              <div className="report-builder-title"><span>PDF document builder</span><h2>Build a professional report</h2><small>{project?.name || 'Select a project'} · {captures.filter(item => item.type === 'photo').length} photos available</small></div>
               <button type="button" onClick={() => setShowReportModal(false)}>Close</button>
             </div>
+            <div className="report-builder-body">
+              <main className="report-builder-main">
+                <section className="report-builder-section client-section">
+                  <div className="report-builder-section-title"><span>01</span><div><strong>Client & document</strong><small>Who this document is for</small></div></div>
             <div className="report-form-grid">
               <label>Document type<select value={reportDraft.documentType} onChange={event => setReportDraft({ ...reportDraft, documentType: event.target.value })}><option value="report">Job report</option><option value="quote">Quote</option><option value="invoice">Invoice</option></select></label>
               <label className="report-span">Report title<input required value={reportDraft.title} onChange={event => setReportDraft({ ...reportDraft, title: event.target.value })} /></label>
@@ -3211,6 +3215,9 @@ export default function App() {
               <label>Client address<input value={reportDraft.clientAddress} onChange={event => setReportDraft({ ...reportDraft, clientAddress: event.target.value })} /></label>
               <label className="report-span">Notes<textarea value={reportDraft.notes} onChange={event => setReportDraft({ ...reportDraft, notes: event.target.value })} placeholder="Scope, terms, job notes…" /></label>
             </div>
+                </section>
+                <section className="report-builder-section">
+                  <div className="report-builder-section-title"><span>02</span><div><strong>Custom information</strong><small>Company-specific report fields</small></div></div>
             <div className="report-section-head"><strong>Custom fields</strong><button type="button" onClick={() => setReportDraft(current => ({ ...current, customFields: [...current.customFields, { id: String(Date.now()), label: '', value: '' }] }))}>+ Add field</button></div>
             <div className="report-custom-fields">
               {reportDraft.customFields.map((field, index) => (
@@ -3220,6 +3227,9 @@ export default function App() {
                 </div>
               ))}
             </div>
+                </section>
+                <section className="report-builder-section">
+                  <div className="report-builder-section-title"><span>03</span><div><strong>Price breakdown</strong><small>Quantities, rates, and line totals</small></div></div>
             <div className="report-section-head"><strong>Price breakdown</strong><button type="button" onClick={() => setReportDraft(current => ({ ...current, lineItems: [...current.lineItems, { id: String(Date.now()), description: '', quantity: 1, rate: 0 }] }))}>+ Add line</button></div>
             <div className="report-line-items">
               {reportDraft.lineItems.map((item, index) => (
@@ -3231,6 +3241,11 @@ export default function App() {
                 </div>
               ))}
             </div>
+                </section>
+              </main>
+              <aside className="report-builder-summary">
+                <strong>Document summary</strong>
+                <span>{reportDraft.documentType === 'invoice' ? 'Invoice' : reportDraft.documentType === 'quote' ? 'Quote' : 'Job report'}</span>
             <div className="report-tax-controls">
               <label>Totals<select value={reportDraft.taxMode} onChange={event => setReportDraft({ ...reportDraft, taxMode: event.target.value })}><option value="automatic">Calculate automatically</option><option value="manual">Use manual tax and total</option></select></label>
               {reportDraft.taxMode === 'automatic'
@@ -3250,6 +3265,8 @@ export default function App() {
                 ))}
                 {captures.filter(item => item.type === 'photo').length === 0 && <p>No photos in the selected walk.</p>}
               </div>
+            </div>
+              </aside>
             </div>
             <div className="modal-actions">
               <button type="button" onClick={() => setShowReportModal(false)}>Cancel</button>
