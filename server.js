@@ -758,7 +758,7 @@ app.patch('/api/feature-data', authenticate, (req, res) => {
   const companyProjectIds = new Set(
     data.projects.filter(project => project.companyId === companyId).map(project => project.id)
   )
-  const projectScopedSections = new Set(['tasks', 'clientAccess', 'agreements', 'measurements', 'checklists', 'proposals', 'reports'])
+  const projectScopedSections = new Set(['tasks', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists', 'proposals', 'reports'])
   for (const section of projectScopedSections) {
     if (!Array.isArray(req.body[section])) continue
     const invalidProject = req.body[section].find(item => item.projectId && !companyProjectIds.has(String(item.projectId)))

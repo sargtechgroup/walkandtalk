@@ -400,7 +400,11 @@ export default function App() {
 
   const project = projects.find(item => item.id === projectId)
   const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
+  const activeProjectTasks = featureTasks.filter(item => !item.projectId || item.projectId === projectId)
+  const activeClientAccess = clientAccess.filter(item => !item.projectId || item.projectId === projectId)
+  const activeProjectAgreements = agreements.filter(item => !item.projectId || item.projectId === projectId)
   const activeProjectMeasurements = measurements.filter(item => !item.projectId || item.projectId === projectId)
+  const activeProjectTranslations = translations.filter(item => !item.projectId || item.projectId === projectId)
   const unitFactor = measurementUnit === 'ft' ? 3.28084 : measurementUnit === 'in' ? 39.3701 : measurementUnit === 'cm' ? 100 : 1
   const normalizedPointDistance = points => points.length === 2
     ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
@@ -3017,10 +3021,10 @@ export default function App() {
                   <button type="submit">Add</button>
                 </form>
                 <div className="feature-checklist">
-                  {featureTasks.map((task, index) => (
+                  {activeProjectTasks.map(task => (
                     <label key={task.id}>
                       <input type="checkbox" checked={task.done} onChange={async () => {
-                        const next = featureTasks.map((item, itemIndex) => itemIndex === index ? { ...item, done: !item.done } : item)
+                        const next = featureTasks.map(item => item.id === task.id ? { ...item, done: !item.done } : item)
                         setFeatureTasks(next)
                         await saveFeatureData({ tasks: next })
                       }} />
@@ -3046,7 +3050,7 @@ export default function App() {
                 <h3>Client access</h3>
                 <p>Create a secure project link for a client and revoke it at any time.</p>
                 <button type="button" onClick={() => setShowClientShareModal(true)}>Create client share</button>
-                {clientAccess.map(client => (
+                {activeClientAccess.map(client => (
                   <div className="feature-list-row" key={client.id}>
                     <span>{client.name}</span>
                     <button type="button" onClick={() => copyClientShareLink(client.id)}>Copy link</button>
@@ -3091,11 +3095,11 @@ export default function App() {
                 <h3>Agreements</h3>
                 <p>Create custom client agreements, save as PDF, and send by email.</p>
                 <button type="button" onClick={() => openAgreementBuilder()}>Create agreement</button>
-                {agreements.map((item, index) => (
+                {activeProjectAgreements.map(item => (
                   <div className="feature-list-row" key={item.id}>
                     <span>{item.title}</span>
                     <select value={item.status} onChange={async event => {
-                      const next = agreements.map((entry, entryIndex) => entryIndex === index ? { ...entry, status: event.target.value } : entry)
+                      const next = agreements.map(entry => entry.id === item.id ? { ...entry, status: event.target.value } : entry)
                       setAgreements(next)
                       await saveFeatureData({ agreements: next })
                     }}>
@@ -3114,7 +3118,7 @@ export default function App() {
                 <form className="feature-inline-form" onSubmit={async event => {
                   event.preventDefault()
                   if (!featureDraft.translation.trim()) return
-                  const next = [...translations, { id: String(Date.now()), text: featureDraft.translation.trim(), translated: featureDraft.translation.trim(), language: translationLanguage }]
+                  const next = [...translations, { id: String(Date.now()), projectId, text: featureDraft.translation.trim(), translated: featureDraft.translation.trim(), language: translationLanguage }]
                   setTranslations(next)
                   setFeatureDraft(current => ({ ...current, translation: '' }))
                   await saveFeatureData({ translations: next })
@@ -3129,7 +3133,7 @@ export default function App() {
                   </select>
                   <button type="submit">Save</button>
                 </form>
-                {translations.map(item => <div className="feature-list-row" key={item.id}><span>{item.text}</span><strong>{item.language}</strong></div>)}
+                {activeProjectTranslations.map(item => <div className="feature-list-row" key={item.id}><span>{item.text}</span><strong>{item.language}</strong></div>)}
               </div>
               <div className="feature-card">
                 <span className={isOnline ? 'feature-status available' : 'feature-status testing'}>{isOnline ? 'Synced' : 'Offline'}</span>
@@ -3304,6 +3308,17 @@ export default function App() {
                 <option value="">Select project</option>
                 {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
               </select></label>
+            </div>
+            <div className="current-checklist-lists">
+              <strong>Current task lists for this project</strong>
+              {projectChecklists.filter(list => list.projectId === checklistDraft.projectId).length === 0
+                ? <span>No task lists assigned yet.</span>
+                : projectChecklists.filter(list => list.projectId === checklistDraft.projectId).map(list => (
+                    <button type="button" key={list.id} onClick={() => openChecklistSetup(list)}>
+                      <span>{list.name}</span>
+                      <small>{list.items.filter(item => item.completed).length}/{list.items.length} complete · Edit</small>
+                    </button>
+                  ))}
             </div>
             <div className="checklist-task-head"><strong>Tasks</strong><span>Add photo/video evidence rules when needed.</span></div>
             <div className="checklist-task-list">
