@@ -283,6 +283,15 @@ export default function App() {
   const [showClientShareModal, setShowClientShareModal] = useState(false)
   const [clientShareDraft, setClientShareDraft] = useState({ name: '', email: '' })
   const [agreements, setAgreements] = useState([])
+  const [showAgreementModal, setShowAgreementModal] = useState(false)
+  const [agreementDraft, setAgreementDraft] = useState({
+    title: '',
+    projectId: '',
+    clientName: '',
+    clientEmail: '',
+    terms: '',
+    fields: [{ id: 'agreement-field-1', label: 'Scope', value: '' }],
+  })
   const [measurements, setMeasurements] = useState([])
   const [translations, setTranslations] = useState([])
   const [projectChecklists, setProjectChecklists] = useState([])
@@ -1426,6 +1435,66 @@ export default function App() {
     setCaptureStatus(`Assigned ${template.name} to ${templateProjectIds.length} project${templateProjectIds.length === 1 ? '' : 's'}.`)
     window.setTimeout(() => setCaptureStatus(''), 3000)
     setShowTemplateModal(false)
+  }
+
+  const openAgreementBuilder = (agreement = null) => {
+    setAgreementDraft(agreement ? { ...agreement } : {
+      title: '',
+      projectId: projectId || '',
+      clientName: '',
+      clientEmail: '',
+      terms: '',
+      fields: [{ id: 'agreement-field-1', label: 'Scope', value: '' }],
+    })
+    setShowAgreementModal(true)
+  }
+
+  const saveAgreement = async event => {
+    event.preventDefault()
+    if (!agreementDraft.title.trim() || !agreementDraft.projectId) {
+      setError('Agreement title and project are required.')
+      return
+    }
+    const agreement = {
+      ...agreementDraft,
+      id: agreementDraft.id || String(Date.now()),
+      title: agreementDraft.title.trim(),
+      status: agreementDraft.status || 'Draft',
+      updatedAt: new Date().toISOString(),
+      createdAt: agreementDraft.createdAt || new Date().toISOString(),
+    }
+    const next = agreementDraft.id
+      ? agreements.map(item => item.id === agreementDraft.id ? agreement : item)
+      : [...agreements, agreement]
+    const saved = await saveFeatureData({ agreements: next })
+    setAgreements(saved.agreements || next)
+    setShowAgreementModal(false)
+    setCaptureStatus('Agreement saved.')
+    window.setTimeout(() => setCaptureStatus(''), 2500)
+  }
+
+  const emailAgreement = agreement => {
+    if (!agreement.clientEmail) {
+      setError('Enter a client email before sending the agreement.')
+      return
+    }
+    const subject = encodeURIComponent(`Agreement: ${agreement.title}`)
+    const fields = (agreement.fields || []).map(field => `${field.label}: ${field.value}`).join('\n')
+    const body = encodeURIComponent(`Hi ${agreement.clientName || ''},\n\n${agreement.terms || ''}\n\n${fields}\n\nProject: ${projects.find(item => item.id === agreement.projectId)?.name || ''}`)
+    window.location.href = `mailto:${encodeURIComponent(agreement.clientEmail)}?subject=${subject}&body=${body}`
+  }
+
+  const printAgreement = agreement => {
+    const escaped = value => String(value || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    const fields = (agreement.fields || []).map(field => `<tr><th>${escaped(field.label)}</th><td>${escaped(field.value)}</td></tr>`).join('')
+    const logo = authCompany?.logoUrl ? `<img src="${authCompany.logoUrl}" style="width:64px;height:64px;object-fit:contain">` : ''
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(agreement.title)}</title><style>@page{margin:18mm}body{font-family:Arial,sans-serif;color:#172033}.head{display:flex;align-items:center;gap:16px;border-bottom:3px solid #f59e0b;padding-bottom:14px}.client{margin:20px 0;background:#f8fafc;padding:14px;border:1px solid #dfe4ea;border-radius:10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #dfe4ea;padding:10px;text-align:left}th{width:180px}.terms{white-space:pre-wrap;line-height:1.55}.sign{display:grid;grid-template-columns:1fr 1fr;gap:50px;margin-top:60px}.sign div{border-top:1px solid #172033;padding-top:7px}</style></head><body><div class="head">${logo}<div><h1>${escaped(agreement.title)}</h1><span>${escaped(projects.find(item => item.id === agreement.projectId)?.name || '')}</span></div></div><div class="client"><strong>Client</strong><br>${escaped(agreement.clientName)}<br>${escaped(agreement.clientEmail)}</div><h2>Agreement details</h2><table>${fields}</table><h2>Terms</h2><div class="terms">${escaped(agreement.terms)}</div><div class="sign"><div>Client signature / date</div><div>Company signature / date</div></div></body></html>`
+    const printWindow = window.open('', '_blank')
+    if (!printWindow) return
+    printWindow.document.open()
+    printWindow.document.write(html)
+    printWindow.document.close()
+    printWindow.setTimeout(() => printWindow.print(), 500)
   }
 
   const createClientShare = async event => {
@@ -2838,17 +2907,8 @@ export default function App() {
               <div className="feature-card">
                 <span className="feature-status testing">Testing</span>
                 <h3>Agreements</h3>
-                <form className="feature-inline-form" onSubmit={async event => {
-                  event.preventDefault()
-                  if (!featureDraft.agreement.trim()) return
-                  const next = [...agreements, { id: String(Date.now()), title: featureDraft.agreement.trim(), status: 'Draft' }]
-                  setAgreements(next)
-                  setFeatureDraft(current => ({ ...current, agreement: '' }))
-                  await saveFeatureData({ agreements: next })
-                }}>
-                  <input value={featureDraft.agreement} onChange={event => setFeatureDraft({ ...featureDraft, agreement: event.target.value })} placeholder="Agreement title…" />
-                  <button type="submit">Create</button>
-                </form>
+                <p>Create custom client agreements, save as PDF, and send by email.</p>
+                <button type="button" onClick={() => openAgreementBuilder()}>Create agreement</button>
                 {agreements.map((item, index) => (
                   <div className="feature-list-row" key={item.id}>
                     <span>{item.title}</span>
@@ -2862,6 +2922,7 @@ export default function App() {
                       <option>Signed</option>
                       <option>Stored</option>
                     </select>
+                    <button type="button" onClick={() => openAgreementBuilder(item)}>Open</button>
                   </div>
                 ))}
               </div>
@@ -2991,6 +3052,40 @@ export default function App() {
               {clientAccess.filter(item => item.projectId === projectId).length === 0 && <p>No client links for this project yet.</p>}
             </div>
           </div>
+        </div>
+      )}
+      {showAgreementModal && (
+        <div className="modal-backdrop" onMouseDown={() => setShowAgreementModal(false)}>
+          <form className="agreement-modal" onSubmit={saveAgreement} onMouseDown={event => event.stopPropagation()}>
+            <div className="checklist-modal-header">
+              <div><span>Custom agreement</span><h2>{agreementDraft.id ? 'Edit agreement' : 'Create agreement'}</h2></div>
+              <button type="button" onClick={() => setShowAgreementModal(false)}>Close</button>
+            </div>
+            <div className="agreement-fields">
+              <label>Title<input required value={agreementDraft.title} onChange={event => setAgreementDraft({ ...agreementDraft, title: event.target.value })} /></label>
+              <label>Project<select required value={agreementDraft.projectId} onChange={event => setAgreementDraft({ ...agreementDraft, projectId: event.target.value })}><option value="">Select project</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              <label>Client name<input value={agreementDraft.clientName} onChange={event => setAgreementDraft({ ...agreementDraft, clientName: event.target.value })} /></label>
+              <label>Client email<input type="email" value={agreementDraft.clientEmail} onChange={event => setAgreementDraft({ ...agreementDraft, clientEmail: event.target.value })} /></label>
+            </div>
+            <div className="report-section-head"><strong>Custom fields</strong><button type="button" onClick={() => setAgreementDraft(current => ({ ...current, fields: [...current.fields, { id: String(Date.now()), label: '', value: '' }] }))}>+ Add field</button></div>
+            <div className="report-custom-fields">
+              {agreementDraft.fields.map((field, index) => (
+                <div key={field.id}>
+                  <input value={field.label} placeholder="Field name" onChange={event => setAgreementDraft(current => ({ ...current, fields: current.fields.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item) }))} />
+                  <input value={field.value} placeholder="Value" onChange={event => setAgreementDraft(current => ({ ...current, fields: current.fields.map((item, itemIndex) => itemIndex === index ? { ...item, value: event.target.value } : item) }))} />
+                </div>
+              ))}
+            </div>
+            <label className="agreement-terms">Terms<textarea value={agreementDraft.terms} onChange={event => setAgreementDraft({ ...agreementDraft, terms: event.target.value })} placeholder="Write the agreement terms…" /></label>
+            <div className="agreement-actions">
+              {agreementDraft.id && <button type="button" onClick={() => printAgreement(agreementDraft)}>Print / Save PDF</button>}
+              {agreementDraft.id && <button type="button" onClick={() => emailAgreement(agreementDraft)} disabled={!agreementDraft.clientEmail}>Email client</button>}
+            </div>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setShowAgreementModal(false)}>Cancel</button>
+              <button className="primary" type="submit">Save agreement</button>
+            </div>
+          </form>
         </div>
       )}
       {showChecklistModal && (
