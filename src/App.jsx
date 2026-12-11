@@ -3207,7 +3207,26 @@ export default function App() {
                 <section className="report-builder-section client-section">
                   <div className="report-builder-section-title"><span>01</span><div><strong>Client & document</strong><small>Who this document is for</small></div></div>
             <div className="report-form-grid">
-              <label>Document type<select value={reportDraft.documentType} onChange={event => setReportDraft({ ...reportDraft, documentType: event.target.value })}><option value="report">Job report</option><option value="quote">Quote</option><option value="invoice">Invoice</option></select></label>
+              <fieldset className="document-type-control">
+                <legend>Document type</legend>
+                <div>
+                  {[
+                    ['report', 'Job report', 'R'],
+                    ['quote', 'Quote', 'Q'],
+                    ['invoice', 'Invoice', 'I'],
+                  ].map(([value, label, icon]) => (
+                    <button
+                      type="button"
+                      key={value}
+                      className={reportDraft.documentType === value ? 'active' : ''}
+                      onClick={() => setReportDraft({ ...reportDraft, documentType: value })}
+                    >
+                      <span>{icon}</span>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
               <label className="report-span">Report title<input required value={reportDraft.title} onChange={event => setReportDraft({ ...reportDraft, title: event.target.value })} /></label>
               <label>Client name<input value={reportDraft.clientName} onChange={event => setReportDraft({ ...reportDraft, clientName: event.target.value })} /></label>
               <label>Client email<input type="email" value={reportDraft.clientEmail} onChange={event => setReportDraft({ ...reportDraft, clientEmail: event.target.value })} /></label>
