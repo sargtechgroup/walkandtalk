@@ -145,6 +145,18 @@ function enterFullscreen(element) {
   }
 }
 
+function retryMediaLoad(event) {
+  const image = event.currentTarget
+  const retries = Number(image.dataset.retries || 0)
+  if (retries >= 2) return
+  image.dataset.retries = String(retries + 1)
+  const baseUrl = image.dataset.originalSrc || image.src.split('?')[0]
+  image.dataset.originalSrc = baseUrl
+  window.setTimeout(() => {
+    image.src = `${baseUrl}?retry=${Date.now()}`
+  }, 700 * (retries + 1))
+}
+
 export default function App() {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
@@ -1763,7 +1775,7 @@ export default function App() {
                   {session.latestUpdate && <p>Last update {formatRecordedDate(session.latestUpdate)}</p>}
                   <div className="client-access-media">
                     {session.media.map(media => media.type === 'photo'
-                      ? <img key={media.id} src={media.url} alt={media.name} />
+                      ? <img key={media.id} src={media.url} alt={media.name} onError={retryMediaLoad} />
                       : <video key={media.id} src={media.url} controls />)}
                   </div>
                 </article>
@@ -1952,7 +1964,7 @@ export default function App() {
       )}
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">{authCompany?.logoUrl ? <img src={authCompany.logoUrl} alt={authCompany.name || 'Company'} /> : 'W'}</div>
+          <div className="brand-mark">{authCompany?.logoUrl ? <img src={authCompany.logoUrl} alt={authCompany.name || 'Company'} onError={retryMediaLoad} /> : 'W'}</div>
           <div>
             <strong>WalkAndTalk</strong>
             <span>Work-site field capture</span>
@@ -2205,7 +2217,7 @@ export default function App() {
                   onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true); setPwaView('captures') }}
                 >
                   {item.type === 'photo'
-                    ? <img src={item.url} alt={item.name} />
+                    ? <img src={item.url} alt={item.name} onError={retryMediaLoad} />
                     : <video src={item.url} muted preload="metadata" />}
                   <span>{item.type === 'photo' ? 'Photo' : 'Video'}</span>
                 </button>
@@ -2389,7 +2401,7 @@ export default function App() {
                             className={`submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
                             onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                           >
-                            <img src={item.url} alt={item.name} />
+                            <img src={item.url} alt={item.name} onError={retryMediaLoad} />
                             <span>{item.name} · {item.comments?.length || 0}</span>
                             <small className="media-location">{formatLocation(item)} · {formatRecordedDate(item.capturedAt || item.createdAt)}</small>
                           </button>
@@ -2412,7 +2424,7 @@ export default function App() {
                     }}>Full screen</button>
                   </div>
                   {selectedCapture.type === 'photo'
-                    ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
+                    ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} onError={retryMediaLoad} />
                     : <video src={selectedCapture.url} controls preload="metadata" />}
                 </>
               ) : (
@@ -2437,7 +2449,7 @@ export default function App() {
                     {latestMedia.slice(0, 6).map(item => (
                       <button type="button" key={item.id} className="latest-media-thumb" onClick={() => openWalk(item.sessionId)}>
                         {item.type === 'photo'
-                          ? <img src={item.url} alt={item.name} />
+                          ? <img src={item.url} alt={item.name} onError={retryMediaLoad} />
                           : <video src={item.url} muted preload="metadata" />}
                       </button>
                     ))}
@@ -2474,7 +2486,7 @@ export default function App() {
                               className={`hour-timeline-card submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
                               onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                             >
-                              <img src={item.url} alt={item.name} />
+                              <img src={item.url} alt={item.name} onError={retryMediaLoad} />
                               <span>{item.name}</span>
                             </button>
                           )}
@@ -2518,7 +2530,7 @@ export default function App() {
                             title={`${item.name} · ${formatRecordedDate(item.capturedAt)}`}
                           >
                             {item.type === 'photo'
-                              ? <img src={item.url} alt={item.name} />
+                              ? <img src={item.url} alt={item.name} onError={retryMediaLoad} />
                               : <video src={item.url} muted preload="metadata" />}
                             {item.type === 'video' && <span className="latest-video-label">Video</span>}
                           </button>
@@ -2556,7 +2568,7 @@ export default function App() {
               </div>
               <div className="media-preview">
                 {selectedCapture.type === 'photo'
-                  ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} />
+                  ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} onError={retryMediaLoad} />
                   : <video src={selectedCapture.url} controls onClick={markMedia} onDoubleClick={event => enterFullscreen(event.currentTarget)} />}
                 {selectedCapture.comments.map((item, index) => item.x != null && item.y != null && (
                   <span key={item.id} className="marker" style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}>{index + 1}</span>
@@ -2935,7 +2947,7 @@ export default function App() {
                 {captures.filter(item => item.type === 'photo').map(item => (
                   <label key={item.id} className={reportDraft.photoIds.includes(item.id) ? 'selected' : ''}>
                     <input type="checkbox" checked={reportDraft.photoIds.includes(item.id)} onChange={event => setReportDraft(current => ({ ...current, photoIds: event.target.checked ? [...current.photoIds, item.id] : current.photoIds.filter(id => id !== item.id) }))} />
-                    <img src={item.url} alt={item.name} />
+                    <img src={item.url} alt={item.name} onError={retryMediaLoad} />
                     <span>{item.name}</span>
                   </label>
                 ))}
