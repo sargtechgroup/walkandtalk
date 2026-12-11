@@ -1277,11 +1277,14 @@ export default function App() {
     return response.json()
   }
 
-  const openChecklistSetup = () => {
-    setChecklistDraft({
+  const openChecklistSetup = (checklist = null) => {
+    setChecklistDraft(checklist ? {
+      ...checklist,
+      items: checklist.items.map(item => ({ ...item, link: item.link || '' })),
+    } : {
       name: '',
       projectId: projectId || '',
-      items: [{ id: String(Date.now()), text: '', evidence: 'none' }],
+      items: [{ id: String(Date.now()), text: '', evidence: 'none', link: '' }],
     })
     setShowChecklistModal(true)
   }
@@ -1431,6 +1434,7 @@ export default function App() {
         id: `${template.id}-${selectedProjectId}-${index}-${Date.now()}`,
         text: typeof item === 'string' ? item : item.text,
         evidence: typeof item === 'string' ? 'none' : (item.evidence || 'none'),
+        link: typeof item === 'string' ? '' : (item.link || ''),
         completed: false,
         completedAt: null,
         evidenceMediaIds: [],
@@ -1604,22 +1608,26 @@ export default function App() {
       .map(item => ({
         ...item,
         text: item.text.trim(),
-        completed: false,
-        completedAt: null,
-        evidenceMediaIds: [],
+        completed: Boolean(item.completed),
+        completedAt: item.completedAt || null,
+        evidenceMediaIds: item.evidenceMediaIds || [],
+        link: String(item.link || '').trim(),
       }))
     if (!checklistDraft.name.trim() || !checklistDraft.projectId || items.length === 0) {
       setError('Checklist name, project, and at least one task are required.')
       return
     }
     const created = {
-      id: String(Date.now()),
+      id: checklistDraft.id || String(Date.now()),
       name: checklistDraft.name.trim(),
       projectId: checklistDraft.projectId,
       items,
-      createdAt: new Date().toISOString(),
+      createdAt: checklistDraft.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     }
-    const next = [...projectChecklists, created]
+    const next = checklistDraft.id
+      ? projectChecklists.map(item => item.id === checklistDraft.id ? created : item)
+      : [...projectChecklists, created]
     setProjectChecklists(next)
     try {
       const saved = await saveFeatureData({ checklists: next })
@@ -1660,6 +1668,31 @@ export default function App() {
     })
     setProjectChecklists(next)
     await saveFeatureData({ checklists: next })
+  }
+
+  const deleteProjectChecklist = async checklistId => {
+    if (!window.confirm('Delete this task list?')) return
+    const next = projectChecklists.filter(item => item.id !== checklistId)
+    const saved = await saveFeatureData({ checklists: next })
+    setProjectChecklists(saved.checklists || next)
+  }
+
+  const attachPhotoToChecklistTask = async (checklistId, itemId) => {
+    if (!selectedCapture || selectedCapture.type !== 'photo') {
+      setError('Select a photo capture first, then attach it to the task.')
+      return
+    }
+    const next = projectChecklists.map(list => list.id !== checklistId ? list : {
+      ...list,
+      items: list.items.map(item => item.id !== itemId ? item : {
+        ...item,
+        evidenceMediaIds: [...new Set([...(item.evidenceMediaIds || []), selectedCapture.id])],
+      }),
+    })
+    const saved = await saveFeatureData({ checklists: next })
+    setProjectChecklists(saved.checklists || next)
+    setCaptureStatus(`Photo attached to task.`)
+    window.setTimeout(() => setCaptureStatus(''), 2200)
   }
 
   const syncOfflineCaptures = async () => {
@@ -2252,12 +2285,16 @@ export default function App() {
                 <div><strong>Project checklists</strong><span>Saved</span></div>
                 {activeProjectChecklists.map(list => (
                   <article key={list.id}>
-                    <strong>{list.name}</strong>
+                    <div><strong>{list.name}</strong><button type="button" onClick={() => { openChecklistSetup(list); setPwaMenuOpen(false) }}>Edit</button><button type="button" onClick={() => deleteProjectChecklist(list.id)}>Delete</button></div>
                     {list.items.map(item => (
-                      <label key={item.id}>
-                        <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
-                        <span>{item.text}{item.evidence !== 'none' && <small>{item.evidence}</small>}</span>
-                      </label>
+                      <div className="pwa-menu-checklist-task" key={item.id}>
+                        <label>
+                          <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
+                          <span>{item.text}{item.evidence !== 'none' && <small>{item.evidence}</small>}</span>
+                        </label>
+                        {item.link && <a href={item.link} target="_blank" rel="noreferrer">Open task link</a>}
+                        <button type="button" disabled={!selectedCapture || selectedCapture.type !== 'photo'} onClick={() => attachPhotoToChecklistTask(list.id, item.id)}>Attach photo</button>
+                      </div>
                     ))}
                   </article>
                 ))}
@@ -2274,7 +2311,7 @@ export default function App() {
             <strong>Features</strong>
           </div>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>R</span>Job reports</button>
-          <button type="button" onClick={openChecklistSetup}><span>C</span>Checklists</button>
+          <button type="button" onClick={() => openChecklistSetup()}><span>C</span>Checklists</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>V</span>Voice proposals</button>
           <button type="button" onClick={() => setShowFeatureHub(true)}><span>T</span>Crew tasks</button>
           <button type="button" onClick={() => openTemplateEditor()}><span>W</span>Workflow templates</button>
@@ -2316,7 +2353,7 @@ export default function App() {
           <div className="saved-checklists">
             <div className="saved-checklists-heading">
               <strong>Project checklists</strong>
-              <button type="button" onClick={openChecklistSetup}>+ New</button>
+              <button type="button" onClick={() => openChecklistSetup()}>+ New</button>
             </div>
             {activeProjectChecklists.length === 0 ? (
               <p>No checklists assigned to this project.</p>
@@ -2326,14 +2363,21 @@ export default function App() {
                   <strong>{list.name}</strong>
                   <span>{list.items.filter(item => item.completed).length}/{list.items.length}</span>
                 </div>
+                <div className="saved-checklist-actions">
+                  <button type="button" onClick={() => openChecklistSetup(list)}>Edit</button>
+                  <button type="button" onClick={() => deleteProjectChecklist(list.id)}>Delete</button>
+                </div>
                 {list.items.map(item => (
-                  <label key={item.id}>
-                    <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
-                    <span className={item.completed ? 'done' : ''}>
-                      {item.text}
-                      {item.evidence !== 'none' && <small>{item.evidence === 'either' ? 'Photo/video required' : `${item.evidence} required`}</small>}
-                    </span>
-                  </label>
+                  <div className="saved-checklist-task" key={item.id}>
+                    <label>
+                      <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
+                      <span className={item.completed ? 'done' : ''}>{item.text}</span>
+                    </label>
+                    {item.evidence !== 'none' && <small>{item.evidence === 'either' ? 'Photo/video required' : `${item.evidence} required`}</small>}
+                    {item.link && <a href={item.link} target="_blank" rel="noreferrer">Open task link</a>}
+                    {(item.evidenceMediaIds || []).length > 0 && <small>{item.evidenceMediaIds.length} photo/video attached</small>}
+                    <button type="button" disabled={!selectedCapture || selectedCapture.type !== 'photo'} onClick={() => attachPhotoToChecklistTask(list.id, item.id)}>Attach selected photo</button>
+                  </div>
                 ))}
               </article>
             ))}
@@ -2842,26 +2886,6 @@ export default function App() {
               </div>
               <div className="feature-card">
                 <span className="feature-status available">Available</span>
-                <h3>Project checklists</h3>
-                <p>Assign reusable task lists to a project and attach required photo or video evidence.</p>
-                <button type="button" onClick={openChecklistSetup}>Create task list</button>
-                {activeProjectChecklists.map(list => (
-                  <div className="project-checklist" key={list.id}>
-                    <strong>{list.name}</strong>
-                    {list.items.map(item => (
-                      <label key={item.id}>
-                        <input type="checkbox" checked={item.completed} onChange={() => toggleProjectChecklistItem(list.id, item.id)} />
-                        <span className={item.completed ? 'done' : ''}>
-                          {item.text}
-                          {item.evidence !== 'none' && <small>{item.evidence === 'either' ? 'Photo/video' : item.evidence} required</small>}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <div className="feature-card">
-                <span className="feature-status available">Available</span>
                 <h3>Voice proposal</h3>
                 <p>Record the conversation and edit the live transcript before saving it to this project.</p>
                 <textarea value={proposalText} onChange={event => {
@@ -3194,6 +3218,10 @@ export default function App() {
                     ...current,
                     items: current.items.map((task, taskIndex) => taskIndex === index ? { ...task, text: event.target.value } : task),
                   }))} placeholder={`Task ${index + 1}`} />
+                  <input type="url" value={item.link || ''} onChange={event => setChecklistDraft(current => ({
+                    ...current,
+                    items: current.items.map((task, taskIndex) => taskIndex === index ? { ...task, link: event.target.value } : task),
+                  }))} placeholder="Task link (optional)" />
                   <select value={item.evidence} onChange={event => setChecklistDraft(current => ({
                     ...current,
                     items: current.items.map((task, taskIndex) => taskIndex === index ? { ...task, evidence: event.target.value } : task),
@@ -3212,7 +3240,7 @@ export default function App() {
             </div>
             <button type="button" className="checklist-add-task" onClick={() => setChecklistDraft(current => ({
               ...current,
-              items: [...current.items, { id: String(Date.now()), text: '', evidence: 'none' }],
+              items: [...current.items, { id: String(Date.now()), text: '', evidence: 'none', link: '' }],
             }))}>+ Add task</button>
             <div className="modal-actions">
               <button type="button" onClick={() => setShowChecklistModal(false)}>Cancel</button>
