@@ -45,6 +45,7 @@ const initialData = {
   translations: [],
   proposals: [],
   reports: [],
+  agreementTemplates: [],
   checklists: [],
 }
 
@@ -70,6 +71,7 @@ function readData() {
   data.translations ||= []
   data.proposals ||= []
   data.reports ||= []
+  data.agreementTemplates ||= []
   data.checklists ||= []
   data.companies ||= []
   data.users ||= []
@@ -714,13 +716,14 @@ app.get('/api/feature-data', authenticate, (req, res) => {
     checklists: data.checklists.filter(item => item.companyId === companyId),
     proposals: data.proposals.filter(item => item.companyId === companyId),
     reports: data.reports.filter(item => item.companyId === companyId),
+    agreementTemplates: data.agreementTemplates.filter(item => item.companyId === companyId),
   })
 })
 
 app.patch('/api/feature-data', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
-  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists', 'proposals', 'reports']
+  const sections = ['tasks', 'templates', 'clientAccess', 'agreements', 'measurements', 'translations', 'checklists', 'proposals', 'reports', 'agreementTemplates']
   const companyProjectIds = new Set(
     data.projects.filter(project => project.companyId === companyId).map(project => project.id)
   )

@@ -283,14 +283,22 @@ export default function App() {
   const [showClientShareModal, setShowClientShareModal] = useState(false)
   const [clientShareDraft, setClientShareDraft] = useState({ name: '', email: '' })
   const [agreements, setAgreements] = useState([])
+  const [agreementTemplates, setAgreementTemplates] = useState([])
   const [showAgreementModal, setShowAgreementModal] = useState(false)
   const [agreementDraft, setAgreementDraft] = useState({
     title: '',
     projectId: '',
     clientName: '',
     clientEmail: '',
+    clientPhone: '',
+    clientAddress: '',
+    companyName: '',
+    companyEmail: '',
+    companyPhone: '',
+    companyAddress: '',
     terms: '',
     fields: [{ id: 'agreement-field-1', label: 'Scope', value: '' }],
+    photoIds: [],
   })
   const [measurements, setMeasurements] = useState([])
   const [translations, setTranslations] = useState([])
@@ -1438,15 +1446,63 @@ export default function App() {
   }
 
   const openAgreementBuilder = (agreement = null) => {
-    setAgreementDraft(agreement ? { ...agreement } : {
+    const linkedClient = clientAccess.find(item => item.projectId === (agreement?.projectId || projectId) && item.live)
+    setAgreementDraft(agreement ? {
+      companyName: authCompany?.name || '',
+      companyEmail: authCompany?.email || '',
+      companyPhone: authCompany?.phone || '',
+      companyAddress: authCompany?.address || '',
+      clientPhone: '',
+      clientAddress: '',
+      photoIds: [],
+      ...agreement,
+    } : {
       title: '',
       projectId: projectId || '',
-      clientName: '',
-      clientEmail: '',
+      clientName: linkedClient?.name || '',
+      clientEmail: linkedClient?.email || '',
+      clientPhone: linkedClient?.phone || '',
+      clientAddress: linkedClient?.address || '',
+      companyName: authCompany?.name || '',
+      companyEmail: authCompany?.email || '',
+      companyPhone: authCompany?.phone || '',
+      companyAddress: authCompany?.address || '',
       terms: '',
       fields: [{ id: 'agreement-field-1', label: 'Scope', value: '' }],
+      photoIds: captures.filter(item => item.type === 'photo').map(item => item.id),
     })
     setShowAgreementModal(true)
+  }
+
+  const applyAgreementTemplate = templateId => {
+    const template = agreementTemplates.find(item => item.id === templateId)
+    if (!template) return
+    setAgreementDraft(current => ({
+      ...current,
+      title: template.title || template.name,
+      terms: template.terms || '',
+      fields: (template.fields || []).map(field => ({ ...field })),
+    }))
+  }
+
+  const saveAgreementTemplate = async () => {
+    if (!agreementDraft.title.trim()) {
+      setError('Enter an agreement title before saving a template.')
+      return
+    }
+    const template = {
+      id: String(Date.now()),
+      name: agreementDraft.title.trim(),
+      title: agreementDraft.title.trim(),
+      terms: agreementDraft.terms,
+      fields: agreementDraft.fields,
+      createdAt: new Date().toISOString(),
+    }
+    const next = [...agreementTemplates, template]
+    const saved = await saveFeatureData({ agreementTemplates: next })
+    setAgreementTemplates(saved.agreementTemplates || next)
+    setCaptureStatus('Agreement form template saved.')
+    window.setTimeout(() => setCaptureStatus(''), 2600)
   }
 
   const saveAgreement = async event => {
@@ -1484,11 +1540,17 @@ export default function App() {
     window.location.href = `mailto:${encodeURIComponent(agreement.clientEmail)}?subject=${subject}&body=${body}`
   }
 
-  const printAgreement = agreement => {
+  const agreementHtml = agreement => {
     const escaped = value => String(value || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     const fields = (agreement.fields || []).map(field => `<tr><th>${escaped(field.label)}</th><td>${escaped(field.value)}</td></tr>`).join('')
     const logo = authCompany?.logoUrl ? `<img src="${authCompany.logoUrl}" style="width:64px;height:64px;object-fit:contain">` : ''
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(agreement.title)}</title><style>@page{margin:18mm}body{font-family:Arial,sans-serif;color:#172033}.head{display:flex;align-items:center;gap:16px;border-bottom:3px solid #f59e0b;padding-bottom:14px}.client{margin:20px 0;background:#f8fafc;padding:14px;border:1px solid #dfe4ea;border-radius:10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #dfe4ea;padding:10px;text-align:left}th{width:180px}.terms{white-space:pre-wrap;line-height:1.55}.sign{display:grid;grid-template-columns:1fr 1fr;gap:50px;margin-top:60px}.sign div{border-top:1px solid #172033;padding-top:7px}</style></head><body><div class="head">${logo}<div><h1>${escaped(agreement.title)}</h1><span>${escaped(projects.find(item => item.id === agreement.projectId)?.name || '')}</span></div></div><div class="client"><strong>Client</strong><br>${escaped(agreement.clientName)}<br>${escaped(agreement.clientEmail)}</div><h2>Agreement details</h2><table>${fields}</table><h2>Terms</h2><div class="terms">${escaped(agreement.terms)}</div><div class="sign"><div>Client signature / date</div><div>Company signature / date</div></div></body></html>`
+    const selectedPhotos = captures.filter(item => item.type === 'photo' && (agreement.photoIds || []).includes(item.id))
+    const photoRows = selectedPhotos.map(item => `<img src="${item.url}" alt="${escaped(item.name)}" style="width:100%;max-height:300px;object-fit:contain;margin:8px 0;border-radius:8px;background:#0f172a">`).join('')
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(agreement.title)}</title><style>@page{margin:18mm}body{font-family:Arial,sans-serif;color:#172033}.head{display:flex;align-items:center;gap:16px;border-bottom:3px solid #f59e0b;padding-bottom:14px}.parties{display:grid;grid-template-columns:1fr 1fr;gap:12px}.client{margin:20px 0;background:#f8fafc;padding:14px;border:1px solid #dfe4ea;border-radius:10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #dfe4ea;padding:10px;text-align:left}th{width:180px}.terms{white-space:pre-wrap;line-height:1.55}.sign{display:grid;grid-template-columns:1fr 1fr;gap:50px;margin-top:60px}.sign div{border-top:1px solid #172033;padding-top:7px}</style></head><body><div class="head">${logo}<div><h1>${escaped(agreement.title)}</h1><span>${escaped(projects.find(item => item.id === agreement.projectId)?.name || '')}</span></div></div><div class="parties"><div class="client"><strong>Company</strong><br>${escaped(agreement.companyName || authCompany?.name)}<br>${escaped(agreement.companyEmail || authCompany?.email)}<br>${escaped(agreement.companyPhone || '')}<br>${escaped(agreement.companyAddress || '')}</div><div class="client"><strong>Client</strong><br>${escaped(agreement.clientName)}<br>${escaped(agreement.clientEmail)}<br>${escaped(agreement.clientPhone)}<br>${escaped(agreement.clientAddress)}</div></div><h2>Agreement details</h2><table>${fields}</table><h2>Terms</h2><div class="terms">${escaped(agreement.terms)}</div>${photoRows}<div class="sign"><div>Client signature / date</div><div>Company signature / date</div></div></body></html>`
+  }
+
+  const printAgreement = agreement => {
+    const html = agreementHtml(agreement)
     const printWindow = window.open('', '_blank')
     if (!printWindow) return
     printWindow.document.open()
@@ -1665,6 +1727,7 @@ export default function App() {
         setProjectChecklists(data.checklists || [])
         setProposals(data.proposals || [])
         setReports(data.reports || [])
+        setAgreementTemplates(data.agreementTemplates || [])
       })
       .catch(err => {
         if (err.message === 'Session expired. Please sign in again.') {
@@ -3062,10 +3125,17 @@ export default function App() {
               <button type="button" onClick={() => setShowAgreementModal(false)}>Close</button>
             </div>
             <div className="agreement-fields">
+              <label>Use saved form template<select value="" onChange={event => applyAgreementTemplate(event.target.value)}><option value="">Select template</option>{agreementTemplates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select></label>
               <label>Title<input required value={agreementDraft.title} onChange={event => setAgreementDraft({ ...agreementDraft, title: event.target.value })} /></label>
               <label>Project<select required value={agreementDraft.projectId} onChange={event => setAgreementDraft({ ...agreementDraft, projectId: event.target.value })}><option value="">Select project</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
               <label>Client name<input value={agreementDraft.clientName} onChange={event => setAgreementDraft({ ...agreementDraft, clientName: event.target.value })} /></label>
               <label>Client email<input type="email" value={agreementDraft.clientEmail} onChange={event => setAgreementDraft({ ...agreementDraft, clientEmail: event.target.value })} /></label>
+              <label>Client phone<input value={agreementDraft.clientPhone} onChange={event => setAgreementDraft({ ...agreementDraft, clientPhone: event.target.value })} /></label>
+              <label>Client mailing address<input value={agreementDraft.clientAddress} onChange={event => setAgreementDraft({ ...agreementDraft, clientAddress: event.target.value })} /></label>
+              <label>Company name<input value={agreementDraft.companyName} onChange={event => setAgreementDraft({ ...agreementDraft, companyName: event.target.value })} /></label>
+              <label>Company email<input type="email" value={agreementDraft.companyEmail} onChange={event => setAgreementDraft({ ...agreementDraft, companyEmail: event.target.value })} /></label>
+              <label>Company phone<input value={agreementDraft.companyPhone} onChange={event => setAgreementDraft({ ...agreementDraft, companyPhone: event.target.value })} /></label>
+              <label>Company mailing address<input value={agreementDraft.companyAddress} onChange={event => setAgreementDraft({ ...agreementDraft, companyAddress: event.target.value })} /></label>
             </div>
             <div className="report-section-head"><strong>Custom fields</strong><button type="button" onClick={() => setAgreementDraft(current => ({ ...current, fields: [...current.fields, { id: String(Date.now()), label: '', value: '' }] }))}>+ Add field</button></div>
             <div className="report-custom-fields">
@@ -3077,7 +3147,18 @@ export default function App() {
               ))}
             </div>
             <label className="agreement-terms">Terms<textarea value={agreementDraft.terms} onChange={event => setAgreementDraft({ ...agreementDraft, terms: event.target.value })} placeholder="Write the agreement terms…" /></label>
+            <div className="agreement-photo-picker">
+              <strong>Agreement photos</strong>
+              <div>{captures.filter(item => item.type === 'photo').map(item => (
+                <label key={item.id} className={agreementDraft.photoIds?.includes(item.id) ? 'selected' : ''}>
+                  <input type="checkbox" checked={agreementDraft.photoIds?.includes(item.id) || false} onChange={event => setAgreementDraft(current => ({ ...current, photoIds: event.target.checked ? [...(current.photoIds || []), item.id] : (current.photoIds || []).filter(id => id !== item.id) }))} />
+                  <img src={item.url} alt={item.name} onError={retryMediaLoad} />
+                </label>
+              ))}</div>
+            </div>
+            <div className="agreement-preview"><strong>Agreement preview</strong><iframe title="Agreement preview" srcDoc={agreementHtml(agreementDraft)} /></div>
             <div className="agreement-actions">
+              <button type="button" onClick={saveAgreementTemplate}>Save as form template</button>
               {agreementDraft.id && <button type="button" onClick={() => printAgreement(agreementDraft)}>Print / Save PDF</button>}
               {agreementDraft.id && <button type="button" onClick={() => emailAgreement(agreementDraft)} disabled={!agreementDraft.clientEmail}>Email client</button>}
             </div>
