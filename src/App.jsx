@@ -423,7 +423,6 @@ export default function App() {
         setIsLoading(false)
         return
       }
-      setIsLoading(true)
       try {
         const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
         const response = await fetch(`/api/projects${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, { headers: authHeaders })
@@ -451,7 +450,6 @@ export default function App() {
       return
     }
     const loadSessions = async () => {
-      setIsLoading(true)
       try {
         const companyId = companyInviteId || authUser?.companyId
         const response = await fetch(`/api/projects/${projectId}/walks${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
@@ -463,43 +461,19 @@ export default function App() {
         if (response.ok) {
           const loaded = await response.json()
           setSessions(loaded)
-          if (isInstalledApp) {
-            if (loaded.length > 0) {
-              setSessionId(current => {
-                if (current && loaded.some(item => item.id === current)) return current
-                openWalk(loaded[0].id)
-                return loaded[0].id
-              })
-            } else {
-              const createResponse = await fetch(`/api/projects/${projectId}/walks`, {
-                method: 'POST',
-                headers: { ...authHeaders, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  title: `Walk recorded ${formatRecordedDate(new Date())}`,
-                }),
-              })
-              if (createResponse.ok) {
-                const created = await createResponse.json()
-                setSessions([created])
-                setSessionId(created.id)
-                setCaptures([])
-                setSelectedCapture(null)
-              }
-            }
-          }
+          setSessionId(current => current && loaded.some(item => item.id === current) ? current : '')
         }
       } catch {
         setError('Could not load walks.')
-      } finally {
-        setIsLoading(false)
       }
     }
     loadSessions()
-  }, [projectId, isInstalledApp, authToken])
+  }, [projectId, authToken])
 
   useEffect(() => {
     if (!projectId) return undefined
     const loadNotifications = async () => {
+      if (document.visibilityState === 'hidden') return
       try {
         const companyId = companyInviteId || authUser?.companyId
         const response = await fetch(`/api/projects/${projectId}/notifications${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
@@ -514,7 +488,7 @@ export default function App() {
       }
     }
     loadNotifications()
-    const interval = window.setInterval(loadNotifications, 15000)
+    const interval = window.setInterval(loadNotifications, 30000)
     return () => window.clearInterval(interval)
   }, [projectId, authToken])
 

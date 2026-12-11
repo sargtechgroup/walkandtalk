@@ -12,7 +12,9 @@ const port = process.env.PORT || 3001
 const seedDataFile = path.join(__dirname, 'data.json')
 const dataFile = process.env.WALK_DATA_FILE
   || (process.platform === 'linux' ? '/home/data/walk-and-talk/data.json' : seedDataFile)
-const uploadDir = path.join(__dirname, 'uploads')
+const legacyUploadDir = path.join(__dirname, 'uploads')
+const uploadDir = process.env.WALK_UPLOAD_DIR
+  || (process.platform === 'linux' ? '/home/data/walk-and-talk/uploads' : legacyUploadDir)
 fs.mkdirSync(uploadDir, { recursive: true })
 fs.mkdirSync(path.dirname(dataFile), { recursive: true })
 const maintenanceEmailFallback = 'sargtechgroup@gmail.com'
@@ -233,7 +235,10 @@ function getRequestCompanyId(req, data) {
 }
 
 app.use(express.json({ limit: '2mb' }))
-app.use('/uploads', express.static(uploadDir))
+app.use('/uploads', express.static(uploadDir, { maxAge: '30d', immutable: true }))
+if (legacyUploadDir !== uploadDir) {
+  app.use('/uploads', express.static(legacyUploadDir, { maxAge: '30d', immutable: true }))
+}
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -875,7 +880,13 @@ app.patch('/api/maintenance/plans/:planId', authenticate, (req, res) => {
 
 const distDir = path.join(__dirname, 'dist')
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir))
+  app.use('/assets', express.static(path.join(distDir, 'assets'), { maxAge: '1y', immutable: true }))
+  app.use(express.static(distDir, {
+    maxAge: '1h',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache')
+    },
+  }))
   app.use((req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return res.status(404).end()
     if (req.method === 'GET') return res.sendFile(path.join(distDir, 'index.html'))
