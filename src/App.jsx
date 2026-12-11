@@ -423,6 +423,13 @@ export default function App() {
     })))
     .sort((a, b) => (b.capturedAt || '').localeCompare(a.capturedAt || ''))
     .slice(0, 6)
+  const knownProjectMediaById = new Map([
+    ...captures,
+    ...sessions.flatMap(session => session.latestMedia || []),
+  ].map(item => [item.id, item]))
+  const getTaskEvidenceMedia = item => item.evidenceMediaItems?.length
+    ? item.evidenceMediaItems
+    : (item.evidenceMediaIds || []).map(id => knownProjectMediaById.get(id)).filter(Boolean)
   const projectHasRecentUpdate = sessions.some(session => session.hasRecentUpdate)
   const latestProjectUpdate = sessions.reduce((latest, session) => {
     return session.latestUpdate && (!latest || session.latestUpdate > latest)
@@ -1700,6 +1707,12 @@ export default function App() {
         ...item,
         completed: !item.completed,
         completedAt: item.completed ? null : new Date().toISOString(),
+        evidenceMediaItems: item.completed
+          ? []
+          : selectedCapture ? [
+              ...(item.evidenceMediaItems || []).filter(media => media.id !== selectedCapture.id),
+              { id: selectedCapture.id, url: selectedCapture.url, name: selectedCapture.name },
+            ] : (item.evidenceMediaItems || []),
         evidenceMediaIds: item.completed
           ? []
           : selectedCapture ? [...new Set([...(item.evidenceMediaIds || []), selectedCapture.id])] : (item.evidenceMediaIds || []),
@@ -1725,6 +1738,10 @@ export default function App() {
       ...list,
       items: list.items.map(item => item.id !== itemId ? item : {
         ...item,
+        evidenceMediaItems: [
+          ...(item.evidenceMediaItems || []).filter(media => media.id !== selectedCapture.id),
+          { id: selectedCapture.id, url: selectedCapture.url, name: selectedCapture.name },
+        ],
         evidenceMediaIds: [...new Set([...(item.evidenceMediaIds || []), selectedCapture.id])],
       }),
     })
@@ -2336,6 +2353,13 @@ export default function App() {
                           <span>{item.text}{item.evidence !== 'none' && <small>{item.evidence}</small>}</span>
                         </label>
                         {item.link && <a href={item.link} target="_blank" rel="noreferrer">Open task link</a>}
+                        {getTaskEvidenceMedia(item).length > 0 && (
+                          <div className="checklist-evidence-thumbs">
+                            {getTaskEvidenceMedia(item).map(media => (
+                              <img key={media.id} src={media.url} alt={media.name || 'Attached task photo'} onError={retryMediaLoad} />
+                            ))}
+                          </div>
+                        )}
                         <button type="button" disabled={!selectedCapture || selectedCapture.type !== 'photo'} onClick={() => attachPhotoToChecklistTask(list.id, item.id)}>Attach photo</button>
                       </div>
                     ))}
@@ -2419,6 +2443,13 @@ export default function App() {
                     {item.evidence !== 'none' && <small>{item.evidence === 'either' ? 'Photo/video required' : `${item.evidence} required`}</small>}
                     {item.link && <a href={item.link} target="_blank" rel="noreferrer">Open task link</a>}
                     {(item.evidenceMediaIds || []).length > 0 && <small>{item.evidenceMediaIds.length} photo/video attached</small>}
+                    {getTaskEvidenceMedia(item).length > 0 && (
+                      <div className="checklist-evidence-thumbs">
+                        {getTaskEvidenceMedia(item).map(media => (
+                          <img key={media.id} src={media.url} alt={media.name || 'Attached task photo'} onError={retryMediaLoad} />
+                        ))}
+                      </div>
+                    )}
                     <button type="button" disabled={!selectedCapture || selectedCapture.type !== 'photo'} onClick={() => attachPhotoToChecklistTask(list.id, item.id)}>Attach selected photo</button>
                   </div>
                 ))}
