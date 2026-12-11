@@ -242,6 +242,7 @@ export default function App() {
   const [showUserModal, setShowUserModal] = useState(false)
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'member' })
   const [showFeatureHub, setShowFeatureHub] = useState(false)
+  const [activeFeatureTool, setActiveFeatureTool] = useState('voice')
   const [showMaintenance, setShowMaintenance] = useState(false)
   const [maintenanceStatus, setMaintenanceStatus] = useState(null)
   const [maintenancePlans, setMaintenancePlans] = useState([])
@@ -1356,6 +1357,11 @@ export default function App() {
     setShowChecklistModal(true)
   }
 
+  const openFeatureTool = tool => {
+    setActiveFeatureTool(tool)
+    setShowFeatureHub(true)
+  }
+
   const openTemplateEditor = template => {
     setTemplateDraft(template
       ? {
@@ -2368,7 +2374,9 @@ export default function App() {
               <button type="button" onClick={() => { setPwaView('camera'); setPwaMenuOpen(false) }}><span>C</span>Camera</button>
               <button type="button" onClick={() => { setPwaView('captures'); setPwaMenuOpen(false) }}><span>P</span>Captures</button>
               <button type="button" onClick={() => { setPwaView('map'); setPwaMenuOpen(false) }}><span>M</span>Map</button>
-              <button type="button" onClick={() => { setShowFeatureHub(true); setPwaMenuOpen(false) }}><span>F</span>Features</button>
+              <button type="button" onClick={() => { openFeatureTool('voice'); setPwaMenuOpen(false) }}><span>V</span>Voice</button>
+              <button type="button" onClick={() => { openFeatureTool('tasks'); setPwaMenuOpen(false) }}><span>T</span>Tasks</button>
+              <button type="button" onClick={() => { openFeatureTool('measurements'); setPwaMenuOpen(false) }}><span>M</span>Measure</button>
               <button type="button" onClick={() => { setShowClientShareModal(true); setPwaMenuOpen(false) }}><span>S</span>Client share</button>
               <button type="button" onClick={() => { openChecklistSetup(); setPwaMenuOpen(false) }}><span>C</span>Checklist</button>
               <button type="button" onClick={() => { openNewProject(); setPwaMenuOpen(false) }}><span>+</span>New project</button>
@@ -2422,16 +2430,17 @@ export default function App() {
             <span>Field tools</span>
             <strong>Features</strong>
           </div>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>R</span>Job reports</button>
+          <button type="button" onClick={openReportBuilder}><span>R</span>Job reports</button>
           <button type="button" onClick={() => openChecklistSetup()}><span>C</span>Checklists</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>V</span>Voice proposals</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>T</span>Crew tasks</button>
+          <button type="button" onClick={() => openFeatureTool('voice')}><span>V</span>Voice proposals</button>
+          <button type="button" onClick={() => openFeatureTool('tasks')}><span>T</span>Crew tasks</button>
           <button type="button" onClick={() => openTemplateEditor()}><span>W</span>Workflow templates</button>
           <button type="button" onClick={() => setShowClientShareModal(true)}><span>A</span>Client access</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>M</span>Measurements</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>S</span>Agreements</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>L</span>Translation</button>
-          <button type="button" onClick={() => setShowFeatureHub(true)}><span>O</span>Offline sync</button>
+          <button type="button" onClick={() => openFeatureTool('measurements')}><span>M</span>Measurements</button>
+          <button type="button" onClick={() => openAgreementBuilder()}><span>S</span>Agreements</button>
+          <button type="button" onClick={() => openFeatureTool('translation')}><span>L</span>Translation</button>
+          <button type="button" onClick={() => openFeatureTool('offline')}><span>O</span>Offline sync</button>
+          <button type="button" onClick={() => openFeatureTool('branding')}><span>B</span>Branding</button>
         </aside>
 
         <aside className="sessions">
@@ -3002,29 +3011,29 @@ export default function App() {
       )}
       {showFeatureHub && (
         <div className="modal-backdrop" onMouseDown={() => setShowFeatureHub(false)}>
-          <div className="feature-modal" onMouseDown={event => event.stopPropagation()}>
+          <div className={`feature-modal single-tool feature-${activeFeatureTool}`} onMouseDown={event => event.stopPropagation()}>
             <div className="feature-modal-header">
               <div>
-                <span>WalkAndTalk features</span>
-                <h2>Field tools</h2>
+                <span>WalkAndTalk tool</span>
+                <h2>{{branding:'Company branding',voice:'Voice proposal',tasks:'Crew tasks',measurements:'Measurements',translation:'Translation',offline:'Offline sync'}[activeFeatureTool]}</h2>
               </div>
               <button type="button" onClick={() => setShowFeatureHub(false)}>Close</button>
             </div>
             <div className="feature-modal-grid">
-              <div className="feature-card">
+              <div className="feature-card" data-tool="branding">
                 <span className="feature-status available">Available</span>
                 <h3>Company branding</h3>
                 <p>Add your logo to reports and the desktop workspace.</p>
                 <input ref={companyLogoInputRef} hidden type="file" accept="image/*" onChange={uploadCompanyLogo} />
                 <button type="button" onClick={() => companyLogoInputRef.current?.click()}>Upload logo</button>
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="reports">
                 <span className="feature-status available">Available</span>
                 <h3>Job reports</h3>
                 <p>Create a downloadable report from the selected walk and all marked comments.</p>
                 <button type="button" className="primary" onClick={openReportBuilder} disabled={!project}>Build report</button>
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="voice">
                 <span className="feature-status available">Available</span>
                 <h3>Voice proposal</h3>
                 <p>Record the conversation and edit the live transcript before saving it to this project.</p>
@@ -3047,7 +3056,7 @@ export default function App() {
                   </article>
                 ))}
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="tasks">
                 <span className="feature-status testing">Testing</span>
                 <h3>Crew tasks</h3>
                 <form className="feature-inline-form" onSubmit={async event => {
@@ -3074,7 +3083,7 @@ export default function App() {
                   ))}
                 </div>
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="templates">
                 <span className="feature-status available">Available</span>
                 <h3>Workflow templates</h3>
                 <p>Create reusable task lists, then assign one template to multiple projects.</p>
@@ -3086,7 +3095,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="clients">
                 <span className="feature-status testing">Testing</span>
                 <h3>Client access</h3>
                 <p>Create a secure project link for a client and revoke it at any time.</p>
@@ -3098,7 +3107,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="measurements">
                 <span className="feature-status testing">Testing</span>
                 <h3>Room measurement</h3>
                 <form className="feature-inline-form" onSubmit={async event => {
@@ -3131,7 +3140,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="agreements">
                 <span className="feature-status testing">Testing</span>
                 <h3>Agreements</h3>
                 <p>Create custom client agreements, save as PDF, and send by email.</p>
@@ -3153,7 +3162,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="translation">
                 <span className="feature-status testing">Testing</span>
                 <h3>Translation</h3>
                 <form className="feature-inline-form" onSubmit={async event => {
@@ -3176,7 +3185,7 @@ export default function App() {
                 </form>
                 {activeProjectTranslations.map(item => <div className="feature-list-row" key={item.id}><span>{item.text}</span><strong>{item.language}</strong></div>)}
               </div>
-              <div className="feature-card">
+              <div className="feature-card" data-tool="offline">
                 <span className={isOnline ? 'feature-status available' : 'feature-status testing'}>{isOnline ? 'Synced' : 'Offline'}</span>
                 <h3>Offline sync</h3>
                 <p>{offlineQueue.length ? `${offlineQueue.length} capture(s) waiting to sync` : 'No captures waiting. New media syncs automatically.'}</p>
