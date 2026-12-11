@@ -1,4 +1,4 @@
-const CACHE_NAME = 'walk-and-talk-v4';
+const CACHE_NAME = 'walk-and-talk-v5';
 const CORE = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', event => {

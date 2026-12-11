@@ -74,6 +74,9 @@ function readData() {
   data.agreementTemplates ||= []
   data.checklists ||= []
   data.companies ||= []
+  data.companies.forEach(company => {
+    company.inviteLimit = Number.isInteger(company.inviteLimit) ? Math.max(0, company.inviteLimit) : 2
+  })
   data.users ||= []
   data.platformAdmins ||= []
   data.maintenancePlans ||= []
@@ -264,6 +267,7 @@ app.post('/api/auth/register-company', async (req, res) => {
   const company = {
     id: crypto.randomUUID(),
     name: companyName,
+      inviteLimit: 2,
     createdAt: new Date().toISOString(),
   }
   const user = {
@@ -289,7 +293,16 @@ app.get('/api/auth/invite/:companyId', (req, res) => {
   const data = readData()
   const company = data.companies.find(item => item.id === req.params.companyId)
   if (!company) return res.status(404).json({ error: 'Invite link is invalid or expired.' })
-  res.json({ company: { id: company.id, name: company.name } })
+  const users = data.users.filter(user => user.companyId === company.id)
+  const invitedUsers = Math.max(0, users.length - 1)
+  res.json({
+    company: { id: company.id, name: company.name },
+    invites: {
+      used: invitedUsers,
+      limit: company.inviteLimit,
+      remaining: Math.max(0, company.inviteLimit - invitedUsers),
+    },
+  })
 })
 
 app.post('/api/auth/join-company', async (req, res) => {
@@ -297,6 +310,10 @@ app.post('/api/auth/join-company', async (req, res) => {
   const companyId = String(req.body.companyId || '')
   const company = data.companies.find(item => item.id === companyId)
   if (!company) return res.status(404).json({ error: 'Invite link is invalid or expired.' })
+  const invitedUsers = Math.max(0, data.users.filter(user => user.companyId === company.id).length - 1)
+  if (invitedUsers >= company.inviteLimit) {
+    return res.status(403).json({ error: 'This company has reached its 2-person invite limit. Contact WalkAndTalk maintenance.' })
+  }
   const name = String(req.body.name || '').trim()
   const email = String(req.body.email || '').trim().toLowerCase()
   const password = String(req.body.password || '')
@@ -415,6 +432,13 @@ app.post('/api/auth/users', authenticate, async (req, res) => {
   }
   if (data.users.some(user => user.email === email)) {
     return res.status(409).json({ error: 'That email is already registered.' })
+  }
+  const companyId = req.user.companyId
+  const company = data.companies.find(item => item.id === companyId)
+  if (!company) return res.status(404).json({ error: 'Company not found.' })
+  const invitedUsers = Math.max(0, data.users.filter(user => user.companyId === companyId).length - 1)
+  if (invitedUsers >= company.inviteLimit) {
+    return res.status(403).json({ error: `Invite limit reached (${company.inviteLimit}). Contact WalkAndTalk maintenance.` })
   }
   const user = {
     id: crypto.randomUUID(),
@@ -893,6 +917,37 @@ app.get('/api/maintenance/status', authenticate, (req, res) => {
 app.get('/api/maintenance/plans', authenticate, (req, res) => {
   if (req.user.role !== 'platform_admin') return res.status(403).json({ error: 'Platform maintenance access required.' })
   res.json(readData().maintenancePlans)
+})
+
+app.get('/api/maintenance/companies', authenticate, (req, res) => {
+  if (req.user.role !== 'platform_admin') return res.status(403).json({ error: 'Platform maintenance access required.' })
+  const data = readData()
+  res.json(data.companies.map(company => ({
+    id: company.id,
+    name: company.name,
+    inviteLimit: company.inviteLimit,
+    invitesUsed: Math.max(0, data.users.filter(user => user.companyId === company.id).length - 1),
+  })))
+})
+
+app.patch('/api/maintenance/companies/:companyId', authenticate, (req, res) => {
+  if (req.user.role !== 'platform_admin') return res.status(403).json({ error: 'Platform maintenance access required.' })
+  const data = readData()
+  const company = data.companies.find(item => item.id === req.params.companyId)
+  if (!company) return res.status(404).json({ error: 'Company not found.' })
+  const inviteLimit = Number(req.body.inviteLimit)
+  if (!Number.isInteger(inviteLimit) || inviteLimit < 0 || inviteLimit > 1000) {
+    return res.status(400).json({ error: 'Invite limit must be a whole number from 0 to 1000.' })
+  }
+  company.inviteLimit = inviteLimit
+  company.updatedAt = new Date().toISOString()
+  writeData(data)
+  res.json({
+    id: company.id,
+    name: company.name,
+    inviteLimit: company.inviteLimit,
+    invitesUsed: Math.max(0, data.users.filter(user => user.companyId === company.id).length - 1),
+  })
 })
 
 app.patch('/api/maintenance/plans/:planId', authenticate, (req, res) => {

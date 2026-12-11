@@ -245,6 +245,7 @@ export default function App() {
   const [showMaintenance, setShowMaintenance] = useState(false)
   const [maintenanceStatus, setMaintenanceStatus] = useState(null)
   const [maintenancePlans, setMaintenancePlans] = useState([])
+  const [maintenanceCompanies, setMaintenanceCompanies] = useState([])
   const [proposalText, setProposalText] = useState(() => localStorage.getItem('walk-proposal') || '')
   const [proposals, setProposals] = useState([])
   const [reports, setReports] = useState([])
@@ -1286,12 +1287,14 @@ export default function App() {
   const openMaintenance = async () => {
     setShowMaintenance(true)
     try {
-      const [statusRes, plansRes] = await Promise.all([
+      const [statusRes, plansRes, companiesRes] = await Promise.all([
         fetch('/api/maintenance/status', { headers: authHeaders }),
         fetch('/api/maintenance/plans', { headers: authHeaders }),
+        fetch('/api/maintenance/companies', { headers: authHeaders }),
       ])
       if (statusRes.ok) setMaintenanceStatus(await statusRes.json())
       if (plansRes.ok) setMaintenancePlans(await plansRes.json())
+      if (companiesRes.ok) setMaintenanceCompanies(await companiesRes.json())
     } catch {
       setError('Could not load maintenance control.')
     }
@@ -1307,6 +1310,20 @@ export default function App() {
       const updated = await response.json()
       setMaintenancePlans(current => current.map(plan => plan.id === planId ? updated : plan))
     }
+  }
+
+  const updateCompanyInviteLimit = async (companyId, inviteLimit) => {
+    const response = await fetch(`/api/maintenance/companies/${companyId}`, {
+      method: 'PATCH',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inviteLimit }),
+    })
+    if (!response.ok) {
+      setError((await response.json().catch(() => null))?.error || 'Could not update invite limit.')
+      return
+    }
+    const updated = await response.json()
+    setMaintenanceCompanies(current => current.map(company => company.id === companyId ? updated : company))
   }
 
   const saveFeatureData = async patch => {
@@ -2042,6 +2059,30 @@ export default function App() {
                 <div><span>Storage</span><strong>{maintenanceStatus.storage || 'JSON files'}</strong></div>
               </div>
             )}
+            <h2>Company invite limits</h2>
+            <div className="maintenance-company-list">
+              {maintenanceCompanies.map(company => (
+                <div key={company.id}>
+                  <div>
+                    <strong>{company.name}</strong>
+                    <span>{company.invitesUsed} invited of {company.inviteLimit}</span>
+                  </div>
+                  <label>
+                    Max invites
+                    <input
+                      type="number"
+                      min="0"
+                      max="1000"
+                      value={company.inviteLimit}
+                      onChange={event => setMaintenanceCompanies(current => current.map(item =>
+                        item.id === company.id ? { ...item, inviteLimit: Number(event.target.value) } : item
+                      ))}
+                      onBlur={event => updateCompanyInviteLimit(company.id, Number(event.target.value))}
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
             <h2>Implementation plans</h2>
             <div className="maintenance-plan-list">
               {maintenancePlans.map(plan => {
