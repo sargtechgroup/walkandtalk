@@ -173,6 +173,7 @@ export default function App() {
   const [cameraOn, setCameraOn] = useState(false)
   const [recording, setRecording] = useState(false)
   const [savingCapture, setSavingCapture] = useState(false)
+  const [captureReview, setCaptureReview] = useState(null)
   const [measurementMode, setMeasurementMode] = useState(false)
   const [measurementCalibrationMode, setMeasurementCalibrationMode] = useState(false)
   const [measurementPoints, setMeasurementPoints] = useState([])
@@ -269,6 +270,7 @@ export default function App() {
   const proposalRecognitionRef = useRef(null)
   const proposalChunksRef = useRef([])
   const videoLimitRef = useRef(null)
+  const reviewSwipeStartRef = useRef(null)
   const [proposalAudioUrl, setProposalAudioUrl] = useState('')
   const [featureTasks, setFeatureTasks] = useState([])
   const [featureTemplates, setFeatureTemplates] = useState([])
@@ -740,6 +742,36 @@ export default function App() {
     setSelectedCapture(null)
   }
 
+  const removeCaptureReview = async () => {
+    if (!captureReview) return
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const response = await fetch(`/api/walks/${captureReview.sessionId}/media/${captureReview.id}${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    })
+    if (!response.ok) {
+      setError((await response.json().catch(() => null))?.error || 'Could not remove photo.')
+      return
+    }
+    setCaptures(current => current.filter(item => item.id !== captureReview.id))
+    setCaptureReview(null)
+    setCaptureStatus('Photo removed.')
+    window.setTimeout(() => setCaptureStatus(''), 2200)
+  }
+
+  const finishCaptureReviewSwipe = event => {
+    if (reviewSwipeStartRef.current == null) return
+    const delta = event.changedTouches[0].clientX - reviewSwipeStartRef.current
+    reviewSwipeStartRef.current = null
+    if (delta < -55) {
+      removeCaptureReview()
+    } else if (delta > 55) {
+      setCaptureReview(null)
+      setCaptureStatus('Photo kept in project.')
+      window.setTimeout(() => setCaptureStatus(''), 2200)
+    }
+  }
+
   const createSession = async () => {
     if (!project) {
       setError('Select or add a project first.')
@@ -949,6 +981,9 @@ export default function App() {
     setSavingCapture(false)
     if (isInstalledApp) {
       setSelectedCapture(savedMedia || null)
+      if (savedMedia && type === 'photo') {
+        setCaptureReview({ ...savedMedia, sessionId: targetSessionId })
+      }
       setPwaView('camera')
     } else {
       await openWalk(targetSessionId)
@@ -1020,7 +1055,8 @@ export default function App() {
     if (!videoRef.current) return
     const TextDetector = window.TextDetector
     if (!TextDetector) {
-      setError('This browser cannot scan text yet. Capture a clear photo or type the tag manually.')
+      setCaptureStatus('Text scan unavailable — type a photo tag instead.')
+      window.setTimeout(() => setCaptureStatus(''), 3000)
       return
     }
     try {
@@ -1273,7 +1309,10 @@ export default function App() {
       clearAuthSession()
       throw new Error('Session expired. Please sign in again.')
     }
-    if (!response.ok) throw new Error('Could not save field tool data')
+    if (!response.ok) {
+      const details = await response.json().catch(() => null)
+      throw new Error(details?.error || 'Could not save field tool data')
+    }
     return response.json()
   }
 
@@ -1689,10 +1728,14 @@ export default function App() {
         evidenceMediaIds: [...new Set([...(item.evidenceMediaIds || []), selectedCapture.id])],
       }),
     })
-    const saved = await saveFeatureData({ checklists: next })
-    setProjectChecklists(saved.checklists || next)
-    setCaptureStatus(`Photo attached to task.`)
-    window.setTimeout(() => setCaptureStatus(''), 2200)
+    try {
+      const saved = await saveFeatureData({ checklists: next })
+      setProjectChecklists(saved.checklists || next)
+      setCaptureStatus('Photo attached to task.')
+      window.setTimeout(() => setCaptureStatus(''), 2200)
+    } catch (err) {
+      setError(err.message || 'Could not attach photo.')
+    }
   }
 
   const syncOfflineCaptures = async () => {
@@ -1941,7 +1984,7 @@ export default function App() {
                   <div className="client-access-media">
                     {session.media.map(media => media.type === 'photo'
                       ? <img key={media.id} src={media.url} alt={media.name} onError={retryMediaLoad} />
-                      : <video key={media.id} src={media.url} controls />)}
+                      : <video key={media.id} src={media.url} controls onError={retryMediaLoad} />)}
                   </div>
                 </article>
               ))}
@@ -2394,7 +2437,7 @@ export default function App() {
                 >
                   {item.type === 'photo'
                     ? <img src={item.url} alt={item.name} onError={retryMediaLoad} />
-                    : <video src={item.url} muted preload="metadata" />}
+                    : <video src={item.url} muted preload="metadata" onError={retryMediaLoad} />}
                   <span>{item.type === 'photo' ? 'Photo' : 'Video'}</span>
                 </button>
               ))}
@@ -2418,6 +2461,27 @@ export default function App() {
                 <input value={captureTags} onChange={event => setCaptureTags(event.target.value)} placeholder="Photo tags, comma separated" />
                 <button type="button" onClick={scanCameraText}>Scan text</button>
               </div>
+              {captureReview && (
+                <div
+                  className="capture-review-card"
+                  onTouchStart={event => { reviewSwipeStartRef.current = event.touches[0].clientX }}
+                  onTouchEnd={finishCaptureReviewSwipe}
+                >
+                  <button type="button" className="capture-review-preview" onClick={async () => {
+                    await openWalk(captureReview.sessionId)
+                    setSelectedCapture(captureReview)
+                    setPwaView('captures')
+                    setCaptureReview(null)
+                  }}>
+                    <img src={captureReview.url} alt={captureReview.name} onError={retryMediaLoad} />
+                  </button>
+                  <div>
+                    <strong>Saved</strong>
+                    <span>Swipe ← remove · → keep</span>
+                  </div>
+                  <button type="button" onClick={() => setCaptureReview(null)} aria-label="Keep photo">✓</button>
+                </div>
+              )}
               <div className="camera">
                 <video ref={videoRef} className={nightVision ? 'night-vision' : ''} muted playsInline />
                 {measurementMode && (
@@ -2555,7 +2619,7 @@ export default function App() {
                             className={`submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
                             onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                           >
-                            <video src={item.url} controls preload="metadata" onDoubleClick={event => enterFullscreen(event.currentTarget)} />
+                            <video src={item.url} controls preload="metadata" onError={retryMediaLoad} onDoubleClick={event => enterFullscreen(event.currentTarget)} />
                             <button type="button" className="video-fullscreen" onClick={event => {
                               event.stopPropagation()
                               enterFullscreen(event.currentTarget.previousElementSibling)
@@ -2601,7 +2665,7 @@ export default function App() {
                   </div>
                   {selectedCapture.type === 'photo'
                     ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} onError={retryMediaLoad} />
-                    : <video src={selectedCapture.url} controls preload="metadata" />}
+                    : <video src={selectedCapture.url} controls preload="metadata" onError={retryMediaLoad} />}
                 </>
               ) : (
                 <div className="empty-comment">Select a capture from the left menu.</div>
@@ -2626,7 +2690,7 @@ export default function App() {
                       <button type="button" key={item.id} className="latest-media-thumb" onClick={() => openWalk(item.sessionId)}>
                         {item.type === 'photo'
                           ? <img src={item.url} alt={item.name} onError={retryMediaLoad} />
-                          : <video src={item.url} muted preload="metadata" />}
+                          : <video src={item.url} muted preload="metadata" onError={retryMediaLoad} />}
                       </button>
                     ))}
                   </div>
@@ -2652,7 +2716,7 @@ export default function App() {
                               className={`hour-timeline-card submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
                               onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
                             >
-                              <video src={item.url} controls preload="metadata" />
+                              <video src={item.url} controls preload="metadata" onError={retryMediaLoad} />
                               <span>{item.name}</span>
                             </button>
                           )
@@ -2707,7 +2771,7 @@ export default function App() {
                           >
                             {item.type === 'photo'
                               ? <img src={item.url} alt={item.name} onError={retryMediaLoad} />
-                              : <video src={item.url} muted preload="metadata" />}
+                              : <video src={item.url} muted preload="metadata" onError={retryMediaLoad} />}
                             {item.type === 'video' && <span className="latest-video-label">Video</span>}
                           </button>
                         ))}
@@ -2745,7 +2809,7 @@ export default function App() {
               <div className="media-preview">
                 {selectedCapture.type === 'photo'
                   ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} onError={retryMediaLoad} />
-                  : <video src={selectedCapture.url} controls onClick={markMedia} onDoubleClick={event => enterFullscreen(event.currentTarget)} />}
+                  : <video src={selectedCapture.url} controls onError={retryMediaLoad} onClick={markMedia} onDoubleClick={event => enterFullscreen(event.currentTarget)} />}
                 {selectedCapture.comments.map((item, index) => item.x != null && item.y != null && (
                   <span key={item.id} className="marker" style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}>{index + 1}</span>
                 ))}

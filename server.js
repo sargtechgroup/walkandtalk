@@ -630,6 +630,37 @@ app.post('/api/walks/:walkId/media', authenticate, upload.single('file'), (req, 
   res.status(201).json({ ...media, comments: [] })
 })
 
+app.delete('/api/walks/:walkId/media/:mediaId', authenticate, (req, res) => {
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  const media = data.media.find(item =>
+    item.id === req.params.mediaId &&
+    item.sessionId === req.params.walkId &&
+    item.companyId === companyId
+  )
+  if (!media) return res.status(404).json({ error: 'Media not found.' })
+  if (media.url?.startsWith('/uploads/')) {
+    const fileName = path.basename(media.url)
+    for (const directory of [uploadDir, legacyUploadDir]) {
+      const filePath = path.join(directory, fileName)
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
+    }
+  }
+  data.media = data.media.filter(item => item.id !== media.id)
+  data.comments = data.comments.filter(comment => comment.mediaId !== media.id)
+  data.notifications = data.notifications.filter(notification => notification.mediaId !== media.id)
+  for (const checklist of data.checklists || []) {
+    for (const task of checklist.items || []) {
+      task.evidenceMediaIds = (task.evidenceMediaIds || []).filter(id => id !== media.id)
+    }
+  }
+  for (const report of data.reports || []) {
+    report.photoIds = (report.photoIds || []).filter(id => id !== media.id)
+  }
+  writeData(data)
+  res.json({ success: true, removedMediaId: media.id })
+})
+
 app.post('/api/walks/:walkId/media/:mediaId/comments', authenticate, (req, res) => {
   const data = readData()
   const companyId = getRequestCompanyId(req, data)
