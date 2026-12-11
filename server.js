@@ -880,7 +880,10 @@ app.patch('/api/maintenance/plans/:planId', authenticate, (req, res) => {
 
 const distDir = path.join(__dirname, 'dist')
 if (fs.existsSync(distDir)) {
-  app.use('/assets', express.static(path.join(distDir, 'assets'), { maxAge: '1y', immutable: true }))
+  app.use('/assets', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+    next()
+  }, express.static(path.join(distDir, 'assets')))
   app.use(express.static(distDir, {
     maxAge: '1h',
     setHeaders: (res, filePath) => {
