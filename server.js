@@ -547,7 +547,6 @@ app.get('/api/projects/:projectId/walks', authenticate, (req, res) => {
       const latestMedia = media
         .slice()
         .sort((a, b) => (b.capturedAt || b.createdAt).localeCompare(a.capturedAt || a.createdAt))
-        .slice(0, 6)
         .map(item => ({
           id: item.id,
           type: item.type,

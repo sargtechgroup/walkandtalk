@@ -429,6 +429,13 @@ export default function App() {
     })))
     .sort((a, b) => (b.capturedAt || '').localeCompare(a.capturedAt || ''))
     .slice(0, 6)
+  const projectTimeline = sessions
+    .flatMap(session => (session.latestMedia || []).map(item => ({
+      ...item,
+      sessionId: session.id,
+      sessionTitle: session.title,
+    })))
+    .sort((a, b) => (a.capturedAt || '').localeCompare(b.capturedAt || ''))
   const knownProjectMediaById = new Map([
     ...captures,
     ...sessions.flatMap(session => session.latestMedia || []),
@@ -696,7 +703,7 @@ export default function App() {
     setShowProjectModal(true)
   }
 
-  const openWalk = async walkId => {
+  const openWalk = async (walkId, captureId = '') => {
     setIsLoading(true)
     const companyId = companyInviteId || authUser?.companyId
     try {
@@ -718,7 +725,7 @@ export default function App() {
     const data = await response.json()
     setSessionId(walkId)
     setCaptures(data.media || [])
-    setSelectedCapture((data.media || [])[0] || null)
+    setSelectedCapture((data.media || []).find(item => item.id === captureId) || (data.media || [])[0] || null)
     if (isInstalledApp) setPwaView('captures')
     setShowCommentDrawer(true)
     if (!isInstalledApp) {
@@ -994,7 +1001,7 @@ export default function App() {
     setSavingCapture(false)
     if (isInstalledApp) {
       setSelectedCapture(savedMedia || null)
-      if (savedMedia && type === 'photo') {
+      if (savedMedia) {
         setCaptureReview({ ...savedMedia, sessionId: targetSessionId })
       }
       setPwaView('camera')
@@ -1115,6 +1122,7 @@ export default function App() {
     chunksRef.current = []
     recorder.ondataavailable = event => event.data.size && chunksRef.current.push(event.data)
     recorder.onstop = () => {
+      setCaptureStatus('Video stopped. Saving to project…')
       const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'video/webm' })
       addCapture(blob, 'video')
     }
@@ -1219,6 +1227,7 @@ export default function App() {
     recorderRef.current?.stop()
     recorderRef.current = null
     setRecording(false)
+    setCaptureStatus('Video stopped. Saving to project…')
   }
 
   const markMedia = event => {
@@ -2558,11 +2567,13 @@ export default function App() {
                     setPwaView('captures')
                     setCaptureReview(null)
                   }}>
-                    <img src={captureReview.url} alt={captureReview.name} onError={retryMediaLoad} />
+                    {captureReview.type === 'photo'
+                      ? <img src={captureReview.url} alt={captureReview.name} onError={retryMediaLoad} />
+                      : <video src={captureReview.url} muted playsInline preload="metadata" onError={retryMediaLoad} />}
                   </button>
                   <div>
-                    <strong>Saved</strong>
-                    <span>Swipe ← remove · → keep</span>
+                    <strong>{captureReview.type === 'video' ? 'Video saved' : 'Photo saved'}</strong>
+                    <span>Swipe ← remove · → keep · tap to view</span>
                   </div>
                   <button type="button" onClick={() => setCaptureReview(null)} aria-label="Keep photo">✓</button>
                 </div>
@@ -2783,36 +2794,37 @@ export default function App() {
               )}
             </div>
           ) : (
-            sessionId && captures.length > 0 ? (
+            projectTimeline.length > 0 ? (
               <div className="submitted-media timeline-view">
+                <div className="project-timeline-heading">
+                  <h2>Project timeline</h2>
+                  <span>{sessions.length} walks · {projectTimeline.length} captures</span>
+                </div>
                 <div className="hour-timeline">
-                  {captures
-                    .slice()
-                    .sort((a, b) => (a.capturedAt || a.createdAt || '').localeCompare(b.capturedAt || b.createdAt || ''))
-                    .map((item, index) => (
+                  {projectTimeline.map((item, index) => (
                       <div key={item.id} className={`hour-timeline-row ${index % 2 === 1 ? 'reverse' : ''}`}>
                         <time>{formatCaptureHour(item.capturedAt || item.createdAt)}</time>
                         <span className="hour-timeline-dot" />
-                        {index < captures.length - 1 && <span className="hour-timeline-line" />}
+                        {index < projectTimeline.length - 1 && <span className="hour-timeline-line" />}
                         {item.type === 'video'
                           ? (
                             <button
                               type="button"
                               className={`hour-timeline-card submitted-video ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                              onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
+                              onClick={async () => openWalk(item.sessionId, item.id)}
                             >
                               <video src={item.url} controls preload="metadata" onError={retryMediaLoad} />
-                              <span>{item.name}</span>
+                              <span>{item.name} · {item.sessionTitle}</span>
                             </button>
                           )
                           : (
                             <button
                               type="button"
                               className={`hour-timeline-card submitted-photo ${selectedCapture?.id === item.id ? 'active' : ''}`}
-                              onClick={() => { setSelectedCapture(item); setMarker(null); setShowCommentDrawer(true) }}
+                              onClick={async () => openWalk(item.sessionId, item.id)}
                             >
                               <img src={item.url} alt={item.name} onError={retryMediaLoad} />
-                              <span>{item.name}</span>
+                              <span>{item.name} · {item.sessionTitle}</span>
                             </button>
                           )}
                       </div>
