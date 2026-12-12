@@ -561,6 +561,7 @@ app.get('/api/projects/:projectId/walks', authenticate, (req, res) => {
           name: item.name,
           url: item.url,
           capturedAt: item.capturedAt || item.createdAt,
+          comments: data.comments.filter(comment => comment.mediaId === item.id),
         }))
       const mediaCount = media.length
       const commentCount = data.comments.filter(comment =>

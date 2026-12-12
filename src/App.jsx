@@ -1461,7 +1461,7 @@ export default function App() {
   const openChecklistSetup = (checklist = null) => {
     setChecklistDraft(checklist ? {
       ...checklist,
-      items: checklist.items.map(item => ({ ...item, link: item.link || '' })),
+      items: (checklist.items || []).map(item => ({ ...item, link: item.link || '' })),
     } : {
       name: '',
       projectId: projectId || '',
@@ -1479,7 +1479,7 @@ export default function App() {
     setTemplateDraft(template
       ? {
           ...template,
-          items: template.items.map((item, index) => typeof item === 'string'
+          items: (template.items || []).map((item, index) => typeof item === 'string'
             ? { id: `${template.id}-${index}`, text: item, evidence: 'none' }
             : item),
         }
@@ -1616,7 +1616,7 @@ export default function App() {
       name: template.name,
       templateId: template.id,
       projectId: selectedProjectId,
-      items: template.items.map((item, index) => ({
+      items: (template.items || []).map((item, index) => ({
         id: `${template.id}-${selectedProjectId}-${index}-${Date.now()}`,
         text: typeof item === 'string' ? item : item.text,
         evidence: typeof item === 'string' ? 'none' : (item.evidence || 'none'),
@@ -1646,6 +1646,8 @@ export default function App() {
       clientAddress: '',
       photoIds: [],
       ...agreement,
+      fields: Array.isArray(agreement?.fields) ? agreement.fields : [],
+      photoIds: Array.isArray(agreement?.photoIds) ? agreement.photoIds : [],
     } : {
       title: '',
       projectId: projectId || '',
@@ -1952,12 +1954,12 @@ export default function App() {
       })
       .then(data => {
         setFeatureTasks(data.tasks || [])
-        setFeatureTemplates(data.templates || [])
+        setFeatureTemplates((data.templates || []).map(item => ({ ...item, items: Array.isArray(item.items) ? item.items : [] })))
         setClientAccess(data.clientAccess || [])
-        setAgreements(data.agreements || [])
+        setAgreements((data.agreements || []).map(item => ({ ...item, fields: Array.isArray(item.fields) ? item.fields : [], photoIds: Array.isArray(item.photoIds) ? item.photoIds : [] })))
         setMeasurements(data.measurements || [])
         setTranslations(data.translations || [])
-        setProjectChecklists(data.checklists || [])
+        setProjectChecklists((data.checklists || []).map(item => ({ ...item, items: Array.isArray(item.items) ? item.items : [] })))
         setProposals(data.proposals || [])
         setReports(data.reports || [])
         setAgreementTemplates(data.agreementTemplates || [])
@@ -2141,18 +2143,18 @@ export default function App() {
               </button>
             )}
             <div className="client-access-walks">
-              {clientAccessData.sessions.map(session => (
+              {(clientAccessData.sessions || []).map(session => (
                 <article key={session.id}>
                   <h2>{session.title}</h2>
                   {session.latestUpdate && <p>Last update {formatRecordedDate(session.latestUpdate)}</p>}
                   <div className="client-access-media">
-                    {session.media.map(media => media.type === 'photo'
+                    {(session.media || []).map(media => media.type === 'photo'
                       ? <img key={media.id} src={media.url} alt={media.name} onError={retryMediaLoad} />
                       : <video key={media.id} src={media.url} controls onError={retryMediaLoad} />)}
                   </div>
                 </article>
               ))}
-              {clientAccessData.sessions.length === 0 && <p>No project updates have been shared yet.</p>}
+              {(clientAccessData.sessions || []).length === 0 && <p>No project updates have been shared yet.</p>}
             </div>
           </main>
         )}
@@ -3042,7 +3044,7 @@ export default function App() {
                 {selectedCapture.type === 'photo'
                   ? <img src={selectedCapture.url} alt={selectedCapture.name} onClick={markMedia} onError={retryMediaLoad} />
                   : <video src={selectedCapture.url} controls onError={retryMediaLoad} onClick={markMedia} onDoubleClick={event => enterFullscreen(event.currentTarget)} />}
-                {selectedCapture.comments.map((item, index) => item.x != null && item.y != null && (
+                {(selectedCapture.comments || []).map((item, index) => item.x != null && item.y != null && (
                   <span key={item.id} className="marker" style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}>{index + 1}</span>
                 ))}
                 {marker && <span className="marker pending" style={{ left: `${marker.x * 100}%`, top: `${marker.y * 100}%` }} />}
@@ -3061,7 +3063,7 @@ export default function App() {
               </form>
 
               <div className="comment-list">
-                {selectedCapture.comments.map((item, index) => (
+                {(selectedCapture.comments || []).map((item, index) => (
                   <div key={item.id} className="comment-item">
                     <span>{index + 1}</span>
                     <div>
@@ -3495,7 +3497,7 @@ export default function App() {
             </div>
             <div className="report-section-head"><strong>Custom fields</strong><button type="button" onClick={() => setAgreementDraft(current => ({ ...current, fields: [...current.fields, { id: String(Date.now()), label: '', value: '' }] }))}>+ Add field</button></div>
             <div className="report-custom-fields">
-              {agreementDraft.fields.map((field, index) => (
+              {(agreementDraft.fields || []).map((field, index) => (
                 <div key={field.id}>
                   <input value={field.label} placeholder="Field name" onChange={event => setAgreementDraft(current => ({ ...current, fields: current.fields.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item) }))} />
                   <input value={field.value} placeholder="Value" onChange={event => setAgreementDraft(current => ({ ...current, fields: current.fields.map((item, itemIndex) => itemIndex === index ? { ...item, value: event.target.value } : item) }))} />
