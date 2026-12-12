@@ -509,6 +509,9 @@ export default function App() {
       setSessions([])
       return undefined
     }
+    let timer = null
+    let stopped = false
+    let delay = 5000
     const loadSessions = async () => {
       try {
         const companyId = companyInviteId || authUser?.companyId
@@ -520,6 +523,7 @@ export default function App() {
         }
         if (response.ok) {
           const loaded = await response.json()
+          delay = loaded.some(item => item.isLive) ? 5000 : 15000
           setSessions(loaded)
           setSessionId(current => current && loaded.some(item => item.id === current) ? current : '')
           const live = loaded.find(item => item.isLive)
@@ -529,16 +533,20 @@ export default function App() {
             setCaptures(liveCaptures)
             setSelectedCapture(current => liveCaptures[0] || current)
           }
+        } else if ([502, 503, 504].includes(response.status)) {
+          delay = Math.min(60000, delay * 2)
         }
       } catch {
-        setError('Could not load walks.')
+        delay = Math.min(60000, delay * 2)
+      } finally {
+        if (!stopped && !isInstalledApp) timer = window.setTimeout(loadSessions, delay)
       }
     }
     loadSessions()
-    const interval = !isInstalledApp ? window.setInterval(() => {
-      if (document.visibilityState === 'visible') loadSessions()
-    }, 5000) : null
-    return () => interval && window.clearInterval(interval)
+    return () => {
+      stopped = true
+      if (timer) window.clearTimeout(timer)
+    }
   }, [projectId, authToken, isInstalledApp])
 
   useEffect(() => {
