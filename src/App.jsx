@@ -410,6 +410,7 @@ export default function App() {
   const project = projects.find(item => item.id === projectId)
   const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
   const activeLiveSession = sessions.find(session => session.isLive)
+  const liveFollowerActive = !isInstalledApp && Boolean(activeLiveSession)
   const activeProjectTasks = featureTasks.filter(item => !item.projectId || item.projectId === projectId)
   const activeClientAccess = clientAccess.filter(item => !item.projectId || item.projectId === projectId)
   const activeProjectAgreements = agreements.filter(item => !item.projectId || item.projectId === projectId)
@@ -2465,6 +2466,21 @@ export default function App() {
       </nav>
 
       {error && <div className="error">{error}</div>}
+
+      {liveFollowerActive && (
+        <div className="live-manager-view">
+          <div className="live-manager-pulse">LIVE</div>
+          <div>
+            <strong>{activeLiveSession.title}</strong>
+            <span>{activeLiveSession.liveLocation
+              ? `GPS ${activeLiveSession.liveLocation.latitude.toFixed(5)}, ${activeLiveSession.liveLocation.longitude.toFixed(5)}`
+              : 'Crew is broadcasting live'}</span>
+          </div>
+          <button type="button" onClick={() => openWalk(activeLiveSession.id)}>
+            Following live · opens latest capture
+          </button>
+        </div>
+      )}
 
       {isInstalledApp && pwaMenuOpen && (
         <div className="pwa-menu" onMouseDown={event => event.target === event.currentTarget && setPwaMenuOpen(false)}>
