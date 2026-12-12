@@ -1,4 +1,4 @@
-const CACHE_NAME = 'walk-and-talk-v7';
+const CACHE_NAME = 'walk-and-talk-v8';
 const CORE = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', event => {
@@ -20,7 +20,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (event.request.mode === 'navigate') {
     event.respondWith(
       caches.match('/').then(cached => {
@@ -42,7 +42,8 @@ self.addEventListener('fetch', event => {
     caches.match(event.request).then(cached => {
       if (cached) return cached;
       return fetch(event.request).then(response => {
-        if (response.ok && (url.pathname.startsWith('/assets/') || CORE.includes(url.pathname))) {
+        const isMedia = url.pathname.startsWith('/uploads/') && !event.request.headers.has('Range')
+        if (response.ok && (url.pathname.startsWith('/assets/') || CORE.includes(url.pathname) || isMedia)) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
         }

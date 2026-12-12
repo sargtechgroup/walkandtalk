@@ -49,7 +49,11 @@ const initialData = {
   checklists: [],
 }
 
+let cachedData = null
+let cachedDataAt = 0
+
 function readData() {
+  if (cachedData && Date.now() - cachedDataAt < 5000) return cachedData
   if (!fs.existsSync(dataFile)) {
     if (dataFile !== seedDataFile && fs.existsSync(seedDataFile)) {
       fs.copyFileSync(seedDataFile, dataFile)
@@ -135,11 +139,15 @@ function readData() {
       item.companyId = session?.companyId || defaultCompanyId
     }
   })
+  cachedData = data
+  cachedDataAt = Date.now()
   return data
 }
 
 function writeData(data) {
   fs.writeFileSync(dataFile, JSON.stringify(data, null, 2))
+  cachedData = data
+  cachedDataAt = Date.now()
 }
 
 const upload = multer({
