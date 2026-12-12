@@ -20,13 +20,18 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request)
-        .then(response => {
+      caches.match('/').then(cached => {
+        const refresh = fetch(event.request).then(response => {
           const copy = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put('/', copy));
           return response;
-        })
-        .catch(() => caches.match('/'))
+        });
+        if (cached) {
+          event.waitUntil(refresh.catch(() => {}));
+          return cached;
+        }
+        return refresh;
+      })
     );
     return;
   }
