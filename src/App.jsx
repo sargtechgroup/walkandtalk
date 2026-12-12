@@ -869,31 +869,34 @@ export default function App() {
     if (!targetId) return
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     const location = await getCurrentLocation()
-    let response
-    try {
-      response = await fetch(`/api/walks/${targetId}/live/start${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
-        method: 'POST',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify(location || {}),
-      })
-    } catch {
-      setError('Could not reach the server to start live walk. Tap Go live again.')
-      return
+    const startLiveRequest = async walkId => {
+      let response
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          response = await fetch(`/api/walks/${walkId}/live/start${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+            method: 'POST',
+            headers: { ...authHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify(location || {}),
+          })
+          if (![502, 503, 504].includes(response.status)) return response
+        } catch {
+          response = null
+        }
+        if (attempt < 2) await new Promise(resolve => window.setTimeout(resolve, 900 * (attempt + 1)))
+      }
+      if (!response) {
+        setError('Could not reach the server to start live walk. Tap Go live again.')
+      }
+      return response
     }
+    let response = await startLiveRequest(targetId)
+    if (!response) return
     if (response.status === 404) {
       const created = await createSession()
       targetId = created?.id
       if (!targetId) return
-      try {
-        response = await fetch(`/api/walks/${targetId}/live/start${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
-          method: 'POST',
-          headers: { ...authHeaders, 'Content-Type': 'application/json' },
-          body: JSON.stringify(location || {}),
-        })
-      } catch {
-        setError('Could not reach the server to start live walk. Tap Go live again.')
-        return
-      }
+      response = await startLiveRequest(targetId)
+      if (!response) return
     }
     if (!response.ok) {
       setError((await response.json().catch(() => null))?.error || `Could not start live walk (${response.status}).`)
