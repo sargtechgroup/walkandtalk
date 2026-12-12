@@ -522,6 +522,13 @@ export default function App() {
           const loaded = await response.json()
           setSessions(loaded)
           setSessionId(current => current && loaded.some(item => item.id === current) ? current : '')
+          const live = loaded.find(item => item.isLive)
+          if (!isInstalledApp && live) {
+            const liveCaptures = live.latestMedia || []
+            setSessionId(live.id)
+            setCaptures(liveCaptures)
+            setSelectedCapture(current => liveCaptures[0] || current)
+          }
         }
       } catch {
         setError('Could not load walks.')
@@ -535,28 +542,9 @@ export default function App() {
   }, [projectId, authToken, isInstalledApp])
 
   useEffect(() => {
-    if (isInstalledApp || !activeLiveSession?.id) return undefined
-    const followLiveWalk = async () => {
-      const companyId = companyInviteId || authUser?.companyId
-      const response = await fetch(`/api/walks/${activeLiveSession.id}${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
-      if (!response.ok) return
-      const data = await response.json()
-      setSessionId(activeLiveSession.id)
-      setCaptures(data.media || [])
-      setSelectedCapture(current => {
-        const latest = (data.media || [])[0]
-        return latest || current
-      })
-    }
-    followLiveWalk()
-    const interval = window.setInterval(followLiveWalk, 4000)
-    return () => window.clearInterval(interval)
-  }, [activeLiveSession?.id, isInstalledApp, authToken])
-
-  useEffect(() => {
     if (!projectId) return undefined
     const loadNotifications = async () => {
-      if (document.visibilityState === 'hidden') return
+      if (document.visibilityState === 'hidden' || activeLiveSession?.id) return
       try {
         const companyId = companyInviteId || authUser?.companyId
         const response = await fetch(`/api/projects/${projectId}/notifications${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
@@ -573,7 +561,7 @@ export default function App() {
     loadNotifications()
     const interval = window.setInterval(loadNotifications, 30000)
     return () => window.clearInterval(interval)
-  }, [projectId, authToken])
+  }, [projectId, authToken, activeLiveSession?.id])
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach(track => track.stop())
