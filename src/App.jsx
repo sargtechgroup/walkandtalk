@@ -172,6 +172,8 @@ export default function App() {
   const [selectedCapture, setSelectedCapture] = useState(null)
   const [cameraOn, setCameraOn] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [liveSharing, setLiveSharing] = useState(false)
+  const [liveSessionId, setLiveSessionId] = useState('')
   const [savingCapture, setSavingCapture] = useState(false)
   const [captureReview, setCaptureReview] = useState(null)
   const [measurementMode, setMeasurementMode] = useState(false)
@@ -402,6 +404,7 @@ export default function App() {
 
   const project = projects.find(item => item.id === projectId)
   const activeProjectChecklists = projectChecklists.filter(item => item.projectId === projectId)
+  const activeLiveSession = sessions.find(session => session.isLive)
   const activeProjectTasks = featureTasks.filter(item => !item.projectId || item.projectId === projectId)
   const activeClientAccess = clientAccess.filter(item => !item.projectId || item.projectId === projectId)
   const activeProjectAgreements = agreements.filter(item => !item.projectId || item.projectId === projectId)
@@ -498,7 +501,7 @@ export default function App() {
   useEffect(() => {
     if (!projectId) {
       setSessions([])
-      return
+      return undefined
     }
     const loadSessions = async () => {
       try {
@@ -519,7 +522,30 @@ export default function App() {
       }
     }
     loadSessions()
-  }, [projectId, authToken])
+    const interval = !isInstalledApp ? window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadSessions()
+    }, 5000) : null
+    return () => interval && window.clearInterval(interval)
+  }, [projectId, authToken, isInstalledApp])
+
+  useEffect(() => {
+    if (isInstalledApp || !activeLiveSession?.id) return undefined
+    const followLiveWalk = async () => {
+      const companyId = companyInviteId || authUser?.companyId
+      const response = await fetch(`/api/walks/${activeLiveSession.id}${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`, { headers: authHeaders })
+      if (!response.ok) return
+      const data = await response.json()
+      setSessionId(activeLiveSession.id)
+      setCaptures(data.media || [])
+      setSelectedCapture(current => {
+        const latest = (data.media || [])[0]
+        return latest || current
+      })
+    }
+    followLiveWalk()
+    const interval = window.setInterval(followLiveWalk, 4000)
+    return () => window.clearInterval(interval)
+  }, [activeLiveSession?.id, isInstalledApp, authToken])
 
   useEffect(() => {
     if (!projectId) return undefined
@@ -816,6 +842,58 @@ export default function App() {
     setSelectedCapture(null)
     return created
   }
+
+  const toggleLiveWalk = async () => {
+    if (liveSharing && liveSessionId) {
+      const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+      await fetch(`/api/walks/${liveSessionId}/live/stop${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+        method: 'POST',
+        headers: authHeaders,
+      })
+      setLiveSharing(false)
+      setLiveSessionId('')
+      setCaptureStatus('Live walk ended.')
+      window.setTimeout(() => setCaptureStatus(''), 2200)
+      return
+    }
+    let targetId = sessionId
+    if (!targetId) {
+      const created = await createSession()
+      targetId = created?.id
+    }
+    if (!targetId) return
+    const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+    const location = await getCurrentLocation()
+    const response = await fetch(`/api/walks/${targetId}/live/start${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify(location || {}),
+    })
+    if (!response.ok) {
+      setError((await response.json().catch(() => null))?.error || 'Could not start live walk.')
+      return
+    }
+    setLiveSessionId(targetId)
+    setLiveSharing(true)
+    setCaptureStatus('Live walk started — project managers can follow now.')
+    window.setTimeout(() => setCaptureStatus(''), 3200)
+  }
+
+  useEffect(() => {
+    if (!liveSharing || !liveSessionId) return undefined
+    const heartbeat = async () => {
+      const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
+      const location = await getCurrentLocation()
+      await fetch(`/api/walks/${liveSessionId}/live/heartbeat${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(location || {}),
+      }).catch(() => {})
+    }
+    heartbeat()
+    const interval = window.setInterval(heartbeat, 12000)
+    return () => window.clearInterval(interval)
+  }, [liveSharing, liveSessionId, authToken])
 
   const addCapture = async (blob, type, annotation = null) => {
     setSavingCapture(true)
@@ -2029,6 +2107,13 @@ export default function App() {
               <strong>{clientAccessData.project.name}</strong>
               <span>{clientAccessData.project.number || 'No project number'} · {clientAccessData.project.location || 'No location'}</span>
             </div>
+            {activeLiveSession && (
+              <button type="button" className="live-walk-banner" onClick={async () => openWalk(activeLiveSession.id)}>
+                <span>LIVE</span>
+                <strong>{activeLiveSession.title}</strong>
+                <small>Following captures in real time</small>
+              </button>
+            )}
             <div className="client-access-walks">
               {clientAccessData.sessions.map(session => (
                 <article key={session.id}>
@@ -2343,6 +2428,7 @@ export default function App() {
           {projects.map(item => <option key={item.id} value={item.id}>{item.number ? `${item.number} — ` : ''}{item.name}</option>)}
         </select>
         {project?.location && <span className="location">{project.location}</span>}
+        {activeLiveSession && <span className="project-live-indicator"><i />Live walk in progress</span>}
         {project?.group && <span className="project-chip">Group: {project.group}</span>}
         {project?.board && <span className="project-chip">Board: {project.board}</span>}
         {(project?.labels || []).map(label => <span className="project-label" key={label}>{label}</span>)}
@@ -2630,6 +2716,14 @@ export default function App() {
 
               <div className="controls">
                 <button className="capture-photo" onClick={takePhoto} disabled={!cameraOn || savingCapture} aria-label="Take photo">{savingCapture ? '…' : '●'}</button>
+                <button
+                  type="button"
+                  className={`live-walk-button ${liveSharing ? 'active' : ''}`}
+                  onClick={toggleLiveWalk}
+                  aria-label={liveSharing ? 'Stop live walk' : 'Start live walk'}
+                >
+                  {liveSharing ? 'LIVE' : 'Go live'}
+                </button>
                 <button
                   type="button"
                   className={`camera-light-button ${nightVision ? 'active' : ''}`}

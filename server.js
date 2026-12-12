@@ -560,6 +560,8 @@ app.get('/api/projects/:projectId/walks', authenticate, (req, res) => {
       ).length
       return {
         ...session,
+        isLive: Boolean(session.liveStartedAt && !session.liveEndedAt && session.lastHeartbeatAt &&
+          Date.now() - new Date(session.lastHeartbeatAt).getTime() <= 45000),
         mediaCount,
         commentCount,
         mediaLocations,
@@ -589,6 +591,54 @@ app.post('/api/projects/:projectId/walks', authenticate, (req, res) => {
   data.sessions.unshift(session)
   writeData(data)
   res.status(201).json(session)
+})
+
+app.post('/api/walks/:walkId/live/start', authenticate, (req, res) => {
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === companyId)
+  if (!session) return res.status(404).json({ error: 'Walk not found.' })
+  session.liveStartedAt = new Date().toISOString()
+  session.liveEndedAt = null
+  session.lastHeartbeatAt = new Date().toISOString()
+  if (Number.isFinite(req.body.latitude) && Number.isFinite(req.body.longitude)) {
+    session.liveLocation = {
+      latitude: Number(req.body.latitude),
+      longitude: Number(req.body.longitude),
+      accuracy: Number(req.body.accuracy) || null,
+    }
+  }
+  writeData(data)
+  res.json(session)
+})
+
+app.post('/api/walks/:walkId/live/heartbeat', authenticate, (req, res) => {
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === companyId)
+  if (!session) return res.status(404).json({ error: 'Walk not found.' })
+  if (!session.liveStartedAt || session.liveEndedAt) return res.status(409).json({ error: 'Live walk is not active.' })
+  session.lastHeartbeatAt = new Date().toISOString()
+  if (Number.isFinite(req.body.latitude) && Number.isFinite(req.body.longitude)) {
+    session.liveLocation = {
+      latitude: Number(req.body.latitude),
+      longitude: Number(req.body.longitude),
+      accuracy: Number(req.body.accuracy) || null,
+    }
+  }
+  writeData(data)
+  res.json({ success: true, lastHeartbeatAt: session.lastHeartbeatAt, liveLocation: session.liveLocation || null })
+})
+
+app.post('/api/walks/:walkId/live/stop', authenticate, (req, res) => {
+  const data = readData()
+  const companyId = getRequestCompanyId(req, data)
+  const session = data.sessions.find(item => item.id === req.params.walkId && item.companyId === companyId)
+  if (!session) return res.status(404).json({ error: 'Walk not found.' })
+  session.liveEndedAt = new Date().toISOString()
+  session.lastHeartbeatAt = new Date().toISOString()
+  writeData(data)
+  res.json(session)
 })
 
 app.get('/api/walks/:walkId', authenticate, (req, res) => {
