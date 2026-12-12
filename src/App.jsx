@@ -386,6 +386,11 @@ export default function App() {
     return () => window.clearTimeout(timeout)
   }, [isLoading])
   useEffect(() => {
+    if (!error) return undefined
+    const timeout = window.setTimeout(() => setError(''), 6000)
+    return () => window.clearTimeout(timeout)
+  }, [error])
+  useEffect(() => {
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     if (!activeCompanyId) return
     setCompanyInviteId(activeCompanyId)
@@ -864,13 +869,34 @@ export default function App() {
     if (!targetId) return
     const activeCompanyId = authUser?.companyId || authCompany?.id || companyInviteId
     const location = await getCurrentLocation()
-    const response = await fetch(`/api/walks/${targetId}/live/start${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
-      method: 'POST',
-      headers: { ...authHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify(location || {}),
-    })
+    let response
+    try {
+      response = await fetch(`/api/walks/${targetId}/live/start${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(location || {}),
+      })
+    } catch {
+      setError('Could not reach the server to start live walk. Tap Go live again.')
+      return
+    }
+    if (response.status === 404) {
+      const created = await createSession()
+      targetId = created?.id
+      if (!targetId) return
+      try {
+        response = await fetch(`/api/walks/${targetId}/live/start${activeCompanyId ? `?company=${encodeURIComponent(activeCompanyId)}` : ''}`, {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify(location || {}),
+        })
+      } catch {
+        setError('Could not reach the server to start live walk. Tap Go live again.')
+        return
+      }
+    }
     if (!response.ok) {
-      setError((await response.json().catch(() => null))?.error || 'Could not start live walk.')
+      setError((await response.json().catch(() => null))?.error || `Could not start live walk (${response.status}).`)
       return
     }
     setLiveSessionId(targetId)
